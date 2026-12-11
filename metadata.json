@@ -1,0 +1,6 @@
+{
+  "name": "نظام نتائج مدرسة الحرم المكي",
+  "description": "النظام السحابي الآمن لإدخال درجات الطلاب وإصدار الشهادات وكشوف النتائج لمدرسة الحرم المكي الابتدائية الخاصة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,552 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Primitive Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSha256(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'alinafessa7@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function hasStaffSession() {
+      return exists(/databases/$(database)/documents/staffSessions/$(request.auth.uid));
+    }
+
+    function sessionData() {
+      return get(/databases/$(database)/documents/staffSessions/$(request.auth.uid)).data;
+    }
+
+    function hasStaffAccount(accountId) {
+      return isValidId(accountId)
+        && exists(/databases/$(database)/documents/staffAccounts/$(accountId));
+    }
+
+    function staffAccountData(accountId) {
+      return get(/databases/$(database)/documents/staffAccounts/$(accountId)).data;
+    }
+
+    function isActiveStaffSession() {
+      return isSignedIn()
+        && hasStaffSession()
+        && hasStaffAccount(sessionData().accountId)
+        && staffAccountData(sessionData().accountId).active == true
+        && staffAccountData(sessionData().accountId).currentCredHash == sessionData().credHash;
+    }
+
+    function isActiveDeputy() {
+      return isActiveStaffSession()
+        && staffAccountData(sessionData().accountId).role == 'deputy';
+    }
+
+    function isActiveGuide() {
+      return isActiveStaffSession()
+        && staffAccountData(sessionData().accountId).role == 'guide';
+    }
+
+    function isActiveStaff() {
+      return isAdmin() || isActiveDeputy() || isActiveGuide();
+    }
+
+    function isClassGuide(classId) {
+      return isActiveGuide()
+        && (classId in staffAccountData(sessionData().accountId).assignedClassIds);
+    }
+
+    // 3. Entity Validation Blueprints (Anti-Update-Gap)
+    function isValidEmailString(val) {
+      return val is string
+        && val.size() >= 5
+        && val.size() <= 160
+        && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidSchoolSettings(data) {
+      return data.keys().hasAll([
+          'schoolName', 'ministryLine', 'localityLine', 'officeLine', 'academicYear', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'schoolName', 'ministryLine', 'localityLine', 'officeLine',
+          'middleSchoolName', 'middleOfficeLine', 'academicYear', 'updatedAt', 'updatedBy'
+        ])
+        && data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 120
+        && data.ministryLine is string && data.ministryLine.size() >= 1 && data.ministryLine.size() <= 120
+        && data.localityLine is string && data.localityLine.size() >= 1 && data.localityLine.size() <= 120
+        && data.officeLine is string && data.officeLine.size() >= 1 && data.officeLine.size() <= 120
+        && (!('middleSchoolName' in data) || (data.middleSchoolName is string && data.middleSchoolName.size() >= 1 && data.middleSchoolName.size() <= 120))
+        && (!('middleOfficeLine' in data) || (data.middleOfficeLine is string && data.middleOfficeLine.size() >= 1 && data.middleOfficeLine.size() <= 120))
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 30
+        && data.academicYear.matches('^[0-9/\\-\\s]{4,30}$')
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidAdminRecord(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'createdBy'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt', 'createdBy'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isValidEmailString(data.email)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role == 'admin'
+        && data.createdAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidStaffAccount(data) {
+      return data.keys().hasAll([
+          'username', 'normalizedUsername', 'displayName', 'role', 'assignedClassIds',
+          'currentCredHash', 'active', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'username', 'normalizedUsername', 'displayName', 'role', 'assignedClassIds',
+          'currentCredHash', 'active', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 80
+        && data.normalizedUsername is string && data.normalizedUsername.size() >= 1 && data.normalizedUsername.size() <= 80
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['deputy', 'guide']
+        && data.assignedClassIds is list
+        && data.assignedClassIds.size() <= 20
+        && (data.assignedClassIds.size() == 0 || isValidId(data.assignedClassIds[0]))
+        && isValidSha256(data.currentCredHash)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && isValidId(data.createdBy);
+    }
+
+    function isValidStaffAuthLookup(data) {
+      return data.keys().hasAll([
+          'accountId', 'username', 'displayName', 'role', 'assignedClassIds', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'accountId', 'username', 'displayName', 'role', 'assignedClassIds', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.accountId)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 80
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['deputy', 'guide']
+        && data.assignedClassIds is list
+        && data.assignedClassIds.size() <= 20
+        && (data.assignedClassIds.size() == 0 || isValidId(data.assignedClassIds[0]))
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidStaffSession(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'accountId', 'credHash', 'username', 'displayName', 'role', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'accountId', 'credHash', 'username', 'displayName', 'role', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isValidId(data.accountId)
+        && isValidSha256(data.credHash)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 80
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['deputy', 'guide']
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSchoolClass(data) {
+      return data.keys().hasAll(['name', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'stage', 'order', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && (!('stage' in data) || data.stage in ['primary', 'middle'])
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTermLock(data, termId) {
+      return (termId in ['first', 'last'])
+        && data.keys().hasAll(['term', 'locked', 'lockedByUid', 'lockedByName', 'updatedAt'])
+        && data.keys().hasOnly(['term', 'locked', 'lockedByUid', 'lockedByName', 'updatedAt'])
+        && data.term == termId
+        && data.locked is bool
+        && isValidId(data.lockedByUid)
+        && data.lockedByUid == request.auth.uid
+        && data.lockedByName is string && data.lockedByName.size() >= 1 && data.lockedByName.size() <= 100
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorName', 'actorRole', 'action', 'details', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorName', 'actorRole', 'action', 'details', 'classId', 'createdAt'])
+        && isValidId(data.actorUid)
+        && data.actorUid == request.auth.uid
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100
+        && data.actorRole in ['admin', 'deputy', 'guide']
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 60
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 260
+        && (!('classId' in data) || isValidId(data.classId))
+        && data.createdAt == request.time;
+    }
+
+    function isTermLocked(classId, term) {
+      return exists(/databases/$(database)/documents/classes/$(classId)/termLocks/$(term))
+        && get(/databases/$(database)/documents/classes/$(classId)/termLocks/$(term)).data.locked == true;
+    }
+
+    function isValidSubject(data) {
+      return data.keys().hasAll(['name', 'maxFirst', 'maxLast', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'maxFirst', 'maxLast', 'order', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.maxFirst is number && data.maxFirst > 0 && data.maxFirst <= 1000
+        && data.maxLast is number && data.maxLast > 0 && data.maxLast <= 1000
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['name', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'order', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidScore(data, scoreId) {
+      return data.keys().hasAll([
+          'studentId', 'term', 'values', 'notes', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'studentId', 'term', 'values', 'notes', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.studentId)
+        && data.term in ['first', 'last']
+        && scoreId == (data.studentId + '_' + data.term)
+        && data.values is map && data.values.size() <= 50
+        && data.notes is string && data.notes.size() <= 500
+        && data.updatedByUid == request.auth.uid
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // 4. Collection Rules
+
+    match /schoolSettings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId) && isActiveStaff();
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn()
+        && isValidId(settingId)
+        && settingId == 'main'
+        && isValidSchoolSettings(incoming())
+        && isAdmin();
+      allow delete: if false;
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidAdminRecord(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && (isAdmin() || (isBootstrapAdmin() && isOwner(uid) && incoming().email == request.auth.token.email));
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isValidAdminRecord(incoming(), uid)
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName'])
+        && isAdmin();
+      allow delete: if isSignedIn() && isValidId(uid) && uid != request.auth.uid && isAdmin();
+    }
+
+    match /staffAccounts/{accountId} {
+      allow get: if isSignedIn() && isValidId(accountId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(accountId)
+        && isValidStaffAccount(incoming())
+        && incoming().createdAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && isAdmin();
+      allow update: if isSignedIn()
+        && isValidId(accountId)
+        && isValidStaffAccount(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'username', 'normalizedUsername', 'displayName', 'role', 'assignedClassIds',
+              'currentCredHash', 'active', 'updatedAt'
+            ])
+          )
+          || (
+            isActiveStaffSession()
+            && sessionData().accountId == accountId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['currentCredHash', 'updatedAt'])
+            && incoming().currentCredHash != existing().currentCredHash
+            && existsAfter(/databases/$(database)/documents/staffAuth/$(incoming().currentCredHash))
+            && getAfter(/databases/$(database)/documents/staffAuth/$(incoming().currentCredHash)).data.accountId == accountId
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(accountId) && isAdmin();
+    }
+
+    match /staffAuth/{credHash} {
+      allow get: if isSignedIn() && isValidSha256(credHash);
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidSha256(credHash)
+        && isValidStaffAuthLookup(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isAdmin()
+          || (
+            isActiveStaffSession()
+            && incoming().accountId == sessionData().accountId
+            && incoming().username == staffAccountData(sessionData().accountId).username
+            && incoming().displayName == staffAccountData(sessionData().accountId).displayName
+            && incoming().role == staffAccountData(sessionData().accountId).role
+            && incoming().assignedClassIds == staffAccountData(sessionData().accountId).assignedClassIds
+            && incoming().active == true
+            && existsAfter(/databases/$(database)/documents/staffAccounts/$(sessionData().accountId))
+            && getAfter(/databases/$(database)/documents/staffAccounts/$(sessionData().accountId)).data.currentCredHash == credHash
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidSha256(credHash)
+        && isValidStaffAuthLookup(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().accountId == existing().accountId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'username', 'displayName', 'role', 'assignedClassIds', 'active', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isSignedIn()
+        && isValidSha256(credHash)
+        && (
+          isAdmin()
+          || (
+            isActiveStaffSession()
+            && credHash == sessionData().credHash
+            && existing().accountId == sessionData().accountId
+            && existsAfter(/databases/$(database)/documents/staffAccounts/$(existing().accountId))
+            && getAfter(/databases/$(database)/documents/staffAccounts/$(existing().accountId)).data.currentCredHash != credHash
+            && existsAfter(/databases/$(database)/documents/staffSessions/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/staffSessions/$(request.auth.uid)).data.credHash != credHash
+          )
+        );
+    }
+
+    match /staffSessions/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidStaffSession(incoming(), uid)
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/staffAuth/$(incoming().credHash))
+        && get(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.accountId == incoming().accountId
+        && get(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.role == incoming().role
+        && get(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.active == true
+        && exists(/databases/$(database)/documents/staffAccounts/$(incoming().accountId))
+        && get(/databases/$(database)/documents/staffAccounts/$(incoming().accountId)).data.active == true
+        && get(/databases/$(database)/documents/staffAccounts/$(incoming().accountId)).data.currentCredHash == incoming().credHash;
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidStaffSession(incoming(), uid)
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'accountId', 'credHash', 'username', 'displayName', 'role', 'updatedAt'
+        ])
+        && existsAfter(/databases/$(database)/documents/staffAuth/$(incoming().credHash))
+        && getAfter(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.accountId == incoming().accountId
+        && getAfter(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.role == incoming().role
+        && getAfter(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.active == true
+        && existsAfter(/databases/$(database)/documents/staffAccounts/$(incoming().accountId))
+        && getAfter(/databases/$(database)/documents/staffAccounts/$(incoming().accountId)).data.active == true
+        && getAfter(/databases/$(database)/documents/staffAccounts/$(incoming().accountId)).data.currentCredHash == incoming().credHash;
+      allow delete: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+    }
+
+    match /classes/{classId} {
+      allow get: if isSignedIn() && isValidId(classId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId));
+      allow list: if isAdmin()
+        || isActiveDeputy()
+        || (
+          isActiveGuide()
+          && (resource.id in staffAccountData(sessionData().accountId).assignedClassIds)
+        );
+      allow create: if isSignedIn()
+        && isValidId(classId)
+        && isValidSchoolClass(incoming())
+        && incoming().createdAt == request.time
+        && (isAdmin() || isActiveDeputy());
+      allow update: if isSignedIn()
+        && isValidId(classId)
+        && isValidSchoolClass(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'stage', 'order', 'updatedAt'])
+        && (isAdmin() || isActiveDeputy());
+      allow delete: if isSignedIn() && isValidId(classId) && isAdmin();
+
+      match /termLocks/{termId} {
+        allow get: if isSignedIn() && isValidId(classId) && (termId in ['first', 'last']) && (isAdmin() || isActiveDeputy() || isClassGuide(classId));
+        allow list: if isSignedIn() && isValidId(classId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId));
+        allow create, update: if isSignedIn()
+          && isValidId(classId)
+          && (termId in ['first', 'last'])
+          && isValidTermLock(incoming(), termId)
+          && isAdmin()
+          && (
+            exists(/databases/$(database)/documents/classes/$(classId))
+            || existsAfter(/databases/$(database)/documents/classes/$(classId))
+          );
+        allow delete: if isSignedIn() && isValidId(classId) && (termId in ['first', 'last']) && isAdmin();
+      }
+
+      match /subjects/{subjectId} {
+        allow get: if isSignedIn() && isValidId(classId) && isValidId(subjectId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId));
+        allow list: if isSignedIn() && isValidId(classId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId));
+        allow create: if isSignedIn()
+          && isValidId(classId) && isValidId(subjectId)
+          && isValidSubject(incoming())
+          && incoming().createdAt == request.time
+          && (isAdmin() || isActiveDeputy())
+          && (
+            exists(/databases/$(database)/documents/classes/$(classId))
+            || existsAfter(/databases/$(database)/documents/classes/$(classId))
+          );
+        allow update: if isSignedIn()
+          && isValidId(classId) && isValidId(subjectId)
+          && isValidSubject(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'maxFirst', 'maxLast', 'order', 'updatedAt'])
+          && (isAdmin() || isActiveDeputy());
+        allow delete: if isSignedIn() && isValidId(classId) && isValidId(subjectId) && (isAdmin() || isActiveDeputy());
+      }
+
+      match /students/{studentId} {
+        allow get: if isSignedIn() && isValidId(classId) && isValidId(studentId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId));
+        allow list: if isSignedIn() && isValidId(classId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId));
+        allow create: if isSignedIn()
+          && isValidId(classId) && isValidId(studentId)
+          && isValidStudent(incoming())
+          && incoming().createdAt == request.time
+          && (isAdmin() || isActiveDeputy() || isClassGuide(classId))
+          && (
+            exists(/databases/$(database)/documents/classes/$(classId))
+            || existsAfter(/databases/$(database)/documents/classes/$(classId))
+          );
+        allow update: if isSignedIn()
+          && isValidId(classId) && isValidId(studentId)
+          && isValidStudent(incoming())
+          && incoming().createdAt == existing().createdAt
+          && (
+            (
+              (isAdmin() || isActiveDeputy())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order', 'updatedAt'])
+            )
+            || (
+              isClassGuide(classId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+            )
+          );
+        allow delete: if isSignedIn() && isValidId(classId) && isValidId(studentId) && (isAdmin() || isActiveDeputy());
+      }
+
+      match /scores/{scoreId} {
+        allow get: if isSignedIn() && isValidId(classId) && isValidId(scoreId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId));
+        allow list: if isSignedIn() && isValidId(classId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId));
+        allow create: if isSignedIn()
+          && isValidId(classId) && isValidId(scoreId)
+          && isValidScore(incoming(), scoreId)
+          && incoming().createdAt == request.time
+          && (
+            isAdmin()
+            || ((isActiveDeputy() || isClassGuide(classId)) && !isTermLocked(classId, incoming().term))
+          )
+          && (
+            exists(/databases/$(database)/documents/classes/$(classId)/students/$(incoming().studentId))
+            || existsAfter(/databases/$(database)/documents/classes/$(classId)/students/$(incoming().studentId))
+          );
+        allow update: if isSignedIn()
+          && isValidId(classId) && isValidId(scoreId)
+          && isValidScore(incoming(), scoreId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().studentId == existing().studentId
+          && incoming().term == existing().term
+          && (
+            isAdmin()
+            || (
+              isActiveDeputy()
+              && !isTermLocked(classId, incoming().term)
+            )
+            || (
+              isClassGuide(classId)
+              && !isTermLocked(classId, incoming().term)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'values', 'notes', 'updatedByUid', 'updatedByName', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isSignedIn() && isValidId(classId) && isValidId(scoreId) && (isAdmin() || isActiveDeputy());
+      }
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && isActiveStaff();
+      allow update, delete: if false;
+    }
+  }
+}

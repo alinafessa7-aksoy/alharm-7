@@ -1,0 +1,214 @@
+{
+  "entities": {
+    "SchoolSettings": {
+      "title": "SchoolSettings",
+      "description": "Global school header (primary & middle stages) and academic year settings.",
+      "type": "object",
+      "properties": {
+        "schoolName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ministryLine": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "localityLine": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "officeLine": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "middleSchoolName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "middleOfficeLine": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "academicYear": { "type": "string", "minLength": 4, "maxLength": 30, "pattern": "^[0-9/\\-\\s]{4,30}$" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["schoolName", "ministryLine", "localityLine", "officeLine", "academicYear", "updatedAt", "updatedBy"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized Google-authenticated school administrators.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "createdBy"]
+    },
+    "StaffAccount": {
+      "title": "StaffAccount",
+      "description": "Admin-managed deputy and class guide accounts with hashed login credentials.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "normalizedUsername": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["deputy", "guide"] },
+        "assignedClassIds": { "type": "array", "items": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" } },
+        "currentCredHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["username", "normalizedUsername", "displayName", "role", "assignedClassIds", "currentCredHash", "active", "createdAt", "updatedAt", "createdBy"]
+    },
+    "StaffAuthLookup": {
+      "title": "StaffAuthLookup",
+      "description": "Single-document credential hash lookup pointing to a StaffAccount (list denied to non-admins).",
+      "type": "object",
+      "properties": {
+        "accountId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["deputy", "guide"] },
+        "assignedClassIds": { "type": "array", "items": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" } },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accountId", "username", "displayName", "role", "assignedClassIds", "active", "createdAt", "updatedAt"]
+    },
+    "StaffSession": {
+      "title": "StaffSession",
+      "description": "Active Firebase Auth session binding for a deputy or guide.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "credHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["deputy", "guide"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "accountId", "credHash", "username", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "SchoolClass": {
+      "title": "SchoolClass",
+      "description": "A school grade/class entity with stage ('primary' or 'middle').",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "stage": { "type": "string", "enum": ["primary", "middle"] },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "order", "createdAt", "updatedAt"]
+    },
+    "TermLock": {
+      "title": "TermLock",
+      "description": "Admin-controlled term lock/certification status per class and term.",
+      "type": "object",
+      "properties": {
+        "term": { "type": "string", "enum": ["first", "last"] },
+        "locked": { "type": "boolean" },
+        "lockedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lockedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["term", "locked", "lockedByUid", "lockedByName", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable activity audit log entry created by authorized staff.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "actorRole": { "type": "string", "enum": ["admin", "deputy", "guide"] },
+        "action": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "actorRole", "action", "details", "createdAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Academic subject within a class with separate max scores for First and Last terms.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "maxFirst": { "type": "number" },
+        "maxLast": { "type": "number" },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "maxFirst", "maxLast", "order", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Student enrolled in a class.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "order", "createdAt", "updatedAt"]
+    },
+    "ScoreRecord": {
+      "title": "ScoreRecord",
+      "description": "Term score record for one student and one term ('first' or 'last').",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "term": { "type": "string", "enum": ["first", "last"] },
+        "values": { "type": "object" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "term", "values", "notes", "updatedByUid", "updatedByName", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/schoolSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SchoolSettings" },
+      "description": "School header (primary & middle stages) and academic year (document ID 'main')."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Approved admin records."
+    },
+    "/staffAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/StaffAccount" },
+      "description": "Admin-managed deputy and class guide accounts."
+    },
+    "/staffAuth/{credHash}": {
+      "schema": { "$ref": "#/entities/StaffAuthLookup" },
+      "description": "Hashed credential lookup docs for deputy/guide login."
+    },
+    "/staffSessions/{uid}": {
+      "schema": { "$ref": "#/entities/StaffSession" },
+      "description": "Verified session claims linking anonymous Firebase UIDs to StaffAccounts."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/SchoolClass" },
+      "description": "Classes in the school."
+    },
+    "/classes/{classId}/termLocks/{term}": {
+      "schema": { "$ref": "#/entities/TermLock" },
+      "description": "Term lock status per class ('first' or 'last')."
+    },
+    "/classes/{classId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Subjects per class."
+    },
+    "/classes/{classId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Students per class."
+    },
+    "/classes/{classId}/scores/{scoreId}": {
+      "schema": { "$ref": "#/entities/ScoreRecord" },
+      "description": "Scores per student per term (document ID '{studentId}_{term}')."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable activity audit log visible to admins."
+    }
+  }
+}
