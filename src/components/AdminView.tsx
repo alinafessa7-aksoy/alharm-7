@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   DatabaseBackup,
   Eye,
@@ -11,6 +12,7 @@ import {
   Trash2,
   Upload,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import { exportBackupJson, validateBackupPayload } from '../lib/exporters';
@@ -92,6 +94,7 @@ export function AdminView({
   onSelectClass,
   onToast,
   onConfirm,
+  onOpenWorkspace,
 }: {
   classes: SchoolClass[];
   selectedClass: SchoolClass | null;
@@ -105,9 +108,12 @@ export function AdminView({
   onSelectClass: (id: string) => void;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
   onConfirm: (state: ConfirmState) => void;
+  onOpenWorkspace?: () => void;
 }) {
   const isAdmin = staff.role === 'admin';
-  const [tab, setTab] = useState<AdminTab>(isAdmin ? 'staff' : 'academic');
+  const [tab, setTab] = useState<AdminTab>('academic');
+  const [expandedClassId, setExpandedClassId] = useState<string | null>(null);
+  const [detailSection, setDetailSection] = useState<'subjects' | 'students' | null>(null);
   const [busy, setBusy] = useState(false);
 
   // Class form & inline edit
@@ -187,7 +193,9 @@ export function AdminView({
       setNewClassName('');
       setNewClassStage('primary');
       onSelectClass(id);
-      onToast('success', `تمت إضافة "${clean}".`);
+      setExpandedClassId(id);
+      setDetailSection(null);
+      onToast('success', `تمت إضافة "${clean}". اختر المواد أو الطلاب لعرض تفاصيله.`);
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'تعذرت إضافة الصف.');
     } finally {
@@ -222,6 +230,10 @@ export function AdminView({
       danger: true,
       onConfirm: async () => {
         await deleteClassCascade(cls.id);
+        if (expandedClassId === cls.id) {
+          setExpandedClassId(null);
+          setDetailSection(null);
+        }
         void logAuditEvent(staff, 'حذف صف', cls.name, cls.id);
         onToast('success', `تم حذف "${cls.name}" وجميع بياناته.`);
       },
@@ -550,15 +562,28 @@ export function AdminView({
     reader.readAsText(file, 'utf-8');
   }
 
-  const activeTab: AdminTab = isAdmin ? (tab === 'academic' ? 'staff' : tab) : 'academic';
+  const activeTab: AdminTab = isAdmin ? tab : 'academic';
+  const activeDetailClass =
+    expandedClassId && selectedClass && selectedClass.id === expandedClassId
+      ? selectedClass
+      : classes.find((c) => c.id === expandedClassId) || null;
+
+  function handleSelectClassRow(classId: string, nextSection: 'subjects' | 'students' | null = null) {
+    onSelectClass(classId);
+    setExpandedClassId(classId);
+    setDetailSection(nextSection);
+    setEditingSubjId(null);
+    setEditingStudentId(null);
+  }
 
   return (
     <div className="space-y-6">
-      {/* Admin Sub-navigation Tabs (Admin sees Staff, Settings, Logs; Deputy sees Academics only) */}
+      {/* Admin Sub-navigation Tabs (Admin sees all 4; Deputy sees Academics only) */}
       {isAdmin && (
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
           {(
             [
+              ['academic', 'الصفوف والمواد والطلاب'],
               ['staff', 'الوكلاء والمرشدون وكلمات السر'],
               ['settings', 'إعدادات المدرسة والنسخ الاحتياطي'],
               ['logs', 'سجل التعديلات'],
@@ -578,8 +603,8 @@ export function AdminView({
         </div>
       )}
 
-      {/* TAB 1: Classes, Subjects, Students (Deputy only) */}
-      {!isAdmin && activeTab === 'academic' && (
+      {/* TAB 1: Classes first; Subjects/Grades or Students details appear only after selection */}
+      {activeTab === 'academic' && (
         <div className="space-y-6">
           {classes.length === 0 && (
             <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-wrap items-center justify-between gap-4">
@@ -637,7 +662,7 @@ export function AdminView({
               <div className="divide-y divide-slate-100 mt-2">
                 {classes.map((cls) => {
                   const isEditing = editingClassId === cls.id;
-                  const isCurrent = selectedClass?.id === cls.id;
+                  const isExpanded = expandedClassId === cls.id;
                   return (
                     <div
                       key={cls.id}
@@ -667,9 +692,13 @@ export function AdminView({
                           <>
                             <button
                               type="button"
-                              onClick={() => onSelectClass(cls.id)}
+                              onClick={() =>
+                                isExpanded && detailSection === null
+                                  ? setExpandedClassId(null)
+                                  : handleSelectClassRow(cls.id, null)
+                              }
                               className={`text-sm font-semibold text-right cursor-pointer ${
-                                isCurrent ? 'text-[#173f7b] underline underline-offset-4' : 'text-slate-800 hover:text-[#173f7b]'
+                                isExpanded ? 'text-[#173f7b] underline underline-offset-4' : 'text-slate-800 hover:text-[#173f7b]'
                               }`}
                             >
                               {cls.name}
@@ -679,12 +708,9 @@ export function AdminView({
                             </span>
                           </>
                         )}
-                        {isCurrent && !isEditing && (
-                          <span className="text-xs text-slate-500">· الصف المحدد حالياً</span>
-                        )}
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {isEditing ? (
                           <>
                             <button
@@ -706,6 +732,30 @@ export function AdminView({
                           </>
                         ) : (
                           <>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectClassRow(cls.id, 'subjects')}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs font-semibold cursor-pointer transition-colors ${
+                                isExpanded && detailSection === 'subjects'
+                                  ? 'bg-[#173f7b] text-white border-[#173f7b]'
+                                  : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <BookOpen className="w-3.5 h-3.5" />
+                              <span>المواد والدرجات</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectClassRow(cls.id, 'students')}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs font-semibold cursor-pointer transition-colors ${
+                                isExpanded && detailSection === 'students'
+                                  ? 'bg-[#173f7b] text-white border-[#173f7b]'
+                                  : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <Users className="w-3.5 h-3.5" />
+                              <span>الطلاب</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => {
@@ -738,12 +788,89 @@ export function AdminView({
             )}
           </div>
 
-          {selectedClass && (
-            <div className="grid lg:grid-cols-2 gap-6 items-start">
-              {/* Subjects Panel */}
+          {activeDetailClass && detailSection === null && (
+            <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-sm font-semibold text-slate-800">
+                تم اختيار <span className="text-[#173f7b]">{activeDetailClass.name}</span> — اختر القسم لعرض تفاصيله:
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDetailSection('subjects')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#173f7b] text-white text-xs font-semibold hover:bg-[#133364] cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>المواد والدرجات</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailSection('students')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#173f7b] text-white text-xs font-semibold hover:bg-[#133364] cursor-pointer"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>الطلاب</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExpandedClassId(null)}
+                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  إخفاء
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeDetailClass && detailSection !== null && (
+            <div className="space-y-4">
+              <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-sm font-bold text-slate-900">
+                  تفاصيل: <span className="text-[#173f7b]">{activeDetailClass.name}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDetailSection('subjects')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                      detailSection === 'subjects'
+                        ? 'bg-[#173f7b] text-white'
+                        : 'border border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>المواد والدرجات</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDetailSection('students')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                      detailSection === 'students'
+                        ? 'bg-[#173f7b] text-white'
+                        : 'border border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>الطلاب</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDetailSection(null);
+                      setExpandedClassId(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>إخفاء التفاصيل</span>
+                  </button>
+                </div>
+              </div>
+
+              {detailSection === 'subjects' && (
+              /* Subjects Panel */
               <div className="bg-white border border-slate-200 rounded-xl p-5">
                 <h2 className="text-base font-bold text-slate-900 mb-1">
-                  مواد {selectedClass.name}
+                  مواد {activeDetailClass.name}
                 </h2>
                 <p className="text-xs text-slate-500 mb-4">
                   حدد الدرجة الكاملة لكل فترة بصورة مستقلة.
@@ -914,12 +1041,14 @@ export function AdminView({
                   </table>
                 </div>
               </div>
+              )}
 
-              {/* Students Panel */}
+              {detailSection === 'students' && (
+              /* Students Panel */
               <div className="bg-white border border-slate-200 rounded-xl p-5">
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <h2 className="text-base font-bold text-slate-900">
-                    طلاب {selectedClass.name}
+                    طلاب {activeDetailClass.name}
                   </h2>
                   <button
                     type="button"
@@ -1063,6 +1192,7 @@ export function AdminView({
                   </table>
                 </div>
               </div>
+              )}
             </div>
           )}
         </div>
@@ -1471,6 +1601,26 @@ export function AdminView({
                 className="hidden"
               />
             </div>
+
+            {onOpenWorkspace && (
+              <details className="pt-3 border-t border-slate-100">
+                <summary className="text-xs font-semibold text-slate-500 hover:text-[#173f7b] cursor-pointer select-none">
+                  خيارات سحابية إضافية (Google Drive و Google Classroom)
+                </summary>
+                <div className="mt-3 p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-slate-600 leading-relaxed max-w-md">
+                    يمكنك عند الحاجة حفظ النسخ الاحتياطية وكشوف الدرجات في Google Drive أو استيراد الطلاب من Google Classroom.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onOpenWorkspace}
+                    className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#173f7b] hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                  >
+                    فتح أدوات Drive و Classroom
+                  </button>
+                </div>
+              </details>
+            )}
           </div>
         </div>
       )}
