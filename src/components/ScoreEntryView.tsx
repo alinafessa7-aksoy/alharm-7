@@ -168,9 +168,11 @@ export function ScoreEntryView({
       <div className="bg-white border border-slate-200 rounded-xl p-10 text-center">
         <h2 className="text-lg font-bold text-slate-900">لا توجد صفوف متاحة</h2>
         <p className="text-sm text-slate-600 mt-2">
-          {canManageAcademics
-            ? 'ابدأ بإضافة صفوف المدرسة والمواد الدراسية من لوحة الإدارة.'
-            : 'لم يتم ربط أي صف بحسابك حالياً. يرجى مراجعة إدارة المدرسة.'}
+          {staff.role === 'deputy'
+            ? 'ابدأ بإضافة صفوف المدرسة والمواد الدراسية من إدارة الصفوف.'
+            : staff.role === 'admin'
+              ? 'يمكن إضافة الصفوف والمواد عبر حساب وكيل المدرسة أو استيراد نسخة احتياطية من لوحة الإدارة.'
+              : 'لم يتم ربط أي صف بحسابك حالياً. يرجى مراجعة إدارة المدرسة.'}
         </p>
         {canManageAcademics && onGoAdmin && (
           <button
@@ -297,9 +299,11 @@ export function ScoreEntryView({
       <div className="bg-white border border-slate-200 rounded-xl p-10 text-center">
         <h2 className="text-lg font-bold text-slate-900">لا توجد مواد دراسية في {schoolClass.name}</h2>
         <p className="text-sm text-slate-600 mt-2">
-          {canManageAcademics
+          {staff.role === 'deputy'
             ? 'أضف مواد الصف ودرجاتها الكاملة من إدارة الصفوف أولاً.'
-            : 'لم تضف الإدارة مواداً دراسية لهذا الصف بعد.'}
+            : staff.role === 'admin'
+              ? 'يمكن إضافة المواد ودرجاتها الكاملة عبر حساب وكيل المدرسة.'
+              : 'لم تضف الإدارة مواداً دراسية لهذا الصف بعد.'}
         </p>
         {canManageAcademics && onGoAdmin && (
           <button

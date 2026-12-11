@@ -107,7 +107,7 @@ export function AdminView({
   onConfirm: (state: ConfirmState) => void;
 }) {
   const isAdmin = staff.role === 'admin';
-  const [tab, setTab] = useState<AdminTab>('academic');
+  const [tab, setTab] = useState<AdminTab>(isAdmin ? 'staff' : 'academic');
   const [busy, setBusy] = useState(false);
 
   // Class form & inline edit
@@ -550,16 +550,15 @@ export function AdminView({
     reader.readAsText(file, 'utf-8');
   }
 
-  const activeTab: AdminTab = isAdmin ? tab : 'academic';
+  const activeTab: AdminTab = isAdmin ? (tab === 'academic' ? 'staff' : tab) : 'academic';
 
   return (
     <div className="space-y-6">
-      {/* Admin Sub-navigation Tabs (Admin sees all 4; Deputy sees Academics only) */}
+      {/* Admin Sub-navigation Tabs (Admin sees Staff, Settings, Logs; Deputy sees Academics only) */}
       {isAdmin && (
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
           {(
             [
-              ['academic', 'الصفوف والمواد والطلاب'],
               ['staff', 'الوكلاء والمرشدون وكلمات السر'],
               ['settings', 'إعدادات المدرسة والنسخ الاحتياطي'],
               ['logs', 'سجل التعديلات'],
@@ -579,8 +578,8 @@ export function AdminView({
         </div>
       )}
 
-      {/* TAB 1: Classes, Subjects, Students */}
-      {activeTab === 'academic' && (
+      {/* TAB 1: Classes, Subjects, Students (Deputy only) */}
+      {!isAdmin && activeTab === 'academic' && (
         <div className="space-y-6">
           {classes.length === 0 && (
             <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-wrap items-center justify-between gap-4">

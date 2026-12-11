@@ -626,22 +626,24 @@ export default function App() {
                 </div>
               </div>
 
-              <div>
-                <div className="text-xs font-semibold text-slate-400 mb-2">ملخص الصف الحالي</div>
-                {selectedClass ? (
-                  <div className="text-xs text-slate-600 space-y-1.5">
-                    <div className="font-semibold text-slate-900">{selectedClass.name}</div>
-                    <div className="text-slate-500">{stageDisplayName(selectedClass.stage)}</div>
-                    <div className="font-mono-num">الطلاب: {students.length}</div>
-                    <div className="font-mono-num">المواد: {subjects.length}</div>
-                    <div className="font-mono-num">
-                      المرصود مكتمل: {summary.completeCount} / {summary.totalStudents}
+              {!(isAdmin && activeView === 'admin') && (
+                <div>
+                  <div className="text-xs font-semibold text-slate-400 mb-2">ملخص الصف الحالي</div>
+                  {selectedClass ? (
+                    <div className="text-xs text-slate-600 space-y-1.5">
+                      <div className="font-semibold text-slate-900">{selectedClass.name}</div>
+                      <div className="text-slate-500">{stageDisplayName(selectedClass.stage)}</div>
+                      <div className="font-mono-num">الطلاب: {students.length}</div>
+                      <div className="font-mono-num">المواد: {subjects.length}</div>
+                      <div className="font-mono-num">
+                        المرصود مكتمل: {summary.completeCount} / {summary.totalStudents}
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <div className="text-xs text-slate-500">لا يوجد صف محدد</div>
-                )}
-              </div>
+                  ) : (
+                    <div className="text-xs text-slate-500">لا يوجد صف محدد</div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="pt-4 border-t border-slate-100 text-xs">
@@ -683,69 +685,71 @@ export default function App() {
 
           {/* Main Content Area */}
           <main className="flex-1 min-w-0 p-4 sm:p-6 space-y-6">
-            {/* Shared Class + Term Selector Toolbar */}
-            <section className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
-              <div className="flex flex-wrap items-center gap-4">
-                <div>
-                  <label htmlFor="class_picker" className="block text-xs font-semibold text-slate-500 mb-1">
-                    الصف الدراسي
-                  </label>
-                  {classes.length === 0 ? (
-                    <div className="text-sm font-medium text-slate-500">لا توجد صفوف متاحة</div>
-                  ) : !canManageAcademics && classes.length === 1 ? (
-                    <div className="text-sm font-bold text-slate-900 py-1.5">{classes[0].name}</div>
-                  ) : (
-                    <select
-                      id="class_picker"
-                      value={selectedClassId}
-                      onChange={(e) => setSelectedClassId(e.target.value)}
-                      className="px-3 py-2 text-sm font-semibold border border-slate-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#173f7b]/25 min-w-[200px]"
-                    >
-                      {classes.map((cls) => (
-                        <option key={cls.id} value={cls.id}>
-                          {cls.name} ({stageDisplayName(cls.stage)})
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+            {/* Shared Class + Term Selector Toolbar (hidden on Admin Dashboard) */}
+            {!(isAdmin && activeView === 'admin') && (
+              <section className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-4">
+                  <div>
+                    <label htmlFor="class_picker" className="block text-xs font-semibold text-slate-500 mb-1">
+                      الصف الدراسي
+                    </label>
+                    {classes.length === 0 ? (
+                      <div className="text-sm font-medium text-slate-500">لا توجد صفوف متاحة</div>
+                    ) : !canManageAcademics && classes.length === 1 ? (
+                      <div className="text-sm font-bold text-slate-900 py-1.5">{classes[0].name}</div>
+                    ) : (
+                      <select
+                        id="class_picker"
+                        value={selectedClassId}
+                        onChange={(e) => setSelectedClassId(e.target.value)}
+                        className="px-3 py-2 text-sm font-semibold border border-slate-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#173f7b]/25 min-w-[200px]"
+                      >
+                        {classes.map((cls) => (
+                          <option key={cls.id} value={cls.id}>
+                            {cls.name} ({stageDisplayName(cls.stage)})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
 
-                <div>
-                  <span className="block text-xs font-semibold text-slate-500 mb-1">الفترة الدراسية</span>
-                  <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                    <button
-                      type="button"
-                      onClick={() => setTerm('first')}
-                      className={`inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                        term === 'first'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {termLocks.first?.locked && <Lock className="w-3 h-3 text-amber-600" />}
-                      <span>الفترة الأولى</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTerm('last')}
-                      className={`inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                        term === 'last'
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {termLocks.last?.locked && <Lock className="w-3 h-3 text-amber-600" />}
-                      <span>الفترة الأخيرة</span>
-                    </button>
+                  <div>
+                    <span className="block text-xs font-semibold text-slate-500 mb-1">الفترة الدراسية</span>
+                    <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => setTerm('first')}
+                        className={`inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                          term === 'first'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {termLocks.first?.locked && <Lock className="w-3 h-3 text-amber-600" />}
+                        <span>الفترة الأولى</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTerm('last')}
+                        className={`inline-flex items-center gap-1 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                          term === 'last'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {termLocks.last?.locked && <Lock className="w-3 h-3 text-amber-600" />}
+                        <span>الفترة الأخيرة</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="text-xs text-slate-500 leading-relaxed">
-                <div>{activeHeader.ministryLine}</div>
-                <div>{activeHeader.localityLine} · {activeHeader.officeLine}</div>
-              </div>
-            </section>
+                <div className="text-xs text-slate-500 leading-relaxed">
+                  <div>{activeHeader.ministryLine}</div>
+                  <div>{activeHeader.localityLine} · {activeHeader.officeLine}</div>
+                </div>
+              </section>
+            )}
 
             {/* Active Workspace View */}
             {activeView === 'scores' && (
@@ -759,7 +763,7 @@ export default function App() {
                 isTermLocked={isCurrentTermLocked}
                 staff={session.staff}
                 onToast={pushToast}
-                onGoAdmin={canManageAcademics ? () => setView('admin') : null}
+                onGoAdmin={session.staff.role === 'deputy' ? () => setView('admin') : null}
               />
             )}
 
