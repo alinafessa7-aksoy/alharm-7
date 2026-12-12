@@ -4,6 +4,12 @@ import {
   type SchoolSettings,
 } from '../types/school';
 
+export interface OfflineOperatorInfo {
+  displayName: string;
+  username?: string;
+  roleLabel?: string;
+}
+
 function safeJsonForHtml(obj: unknown): string {
   return JSON.stringify(obj)
     .replace(/</g, '\\u003c')
@@ -68,6 +74,7 @@ export function buildStarterOfflinePayload(settings?: SchoolSettings): SchoolBac
 export function buildOfflineDesktopHtml(
   payload: SchoolBackupPayload,
   logoDataUrl = '',
+  operator?: OfflineOperatorInfo,
 ): string {
   const safePayload: SchoolBackupPayload = {
     version: 4,
@@ -86,9 +93,19 @@ export function buildOfflineDesktopHtml(
     classes: Array.isArray(payload.classes) ? payload.classes : [],
   };
 
+  const safeOperator =
+    operator && operator.displayName.trim()
+      ? {
+          displayName: operator.displayName.trim().slice(0, 80),
+          username: (operator.username || '').trim().slice(0, 100),
+          roleLabel: (operator.roleLabel || 'مستخدم نسخة الكمبيوتر').trim().slice(0, 60),
+        }
+      : null;
+
   const seedJson = safeJsonForHtml({
     payload: safePayload,
     logoDataUrl: logoDataUrl.startsWith('data:image/') ? logoDataUrl : '',
+    operator: safeOperator,
   });
 
   return `<!doctype html>
@@ -105,7 +122,9 @@ export function buildOfflineDesktopHtml(
       --bg: #f8fafc;
       --card: #ffffff;
       --border: #e2e8f0;
+      --border-soft: #f1f5f9;
       --text: #0f172a;
+      --text-soft: #334155;
       --muted: #64748b;
       --ok-bg: #ecfdf5;
       --ok-fg: #065f46;
@@ -121,66 +140,228 @@ export function buildOfflineDesktopHtml(
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
+      min-height: 100vh;
     }
     .num { font-variant-numeric: tabular-nums; direction: ltr; display: inline-block; }
     button, input, select, textarea { font-family: inherit; }
+
+    /* Operator Login Gate (when no username is set yet) */
+    .gate-wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: var(--bg);
+    }
+    .gate-card {
+      width: 100%;
+      max-width: 780px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 2fr 3fr;
+    }
+    .gate-brand {
+      background: var(--navy);
+      color: #fff;
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .gate-logo-box {
+      width: 76px;
+      height: 76px;
+      border-radius: 12px;
+      background: #fff;
+      padding: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 18px;
+    }
+    .gate-form {
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 14px;
+    }
+    @media (max-width: 720px) {
+      .gate-card { grid-template-columns: 1fr; }
+    }
+
+    /* App Shell (mirrors phone/web App.tsx) */
+    .shell {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
     .topbar {
       background: #fff;
       border-bottom: 1px solid var(--border);
       position: sticky;
       top: 0;
-      z-index: 20;
+      z-index: 30;
     }
     .topbar-inner {
-      max-width: 1280px;
+      max-width: 1440px;
       margin: 0 auto;
-      padding: 12px 18px;
+      padding: 0 20px;
+      height: 64px;
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 20px;
     }
-    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-    .brand-logo { width: 42px; height: 42px; object-fit: contain; flex-shrink: 0; }
-    .brand-title { font-size: 15px; font-weight: 700; color: var(--text); }
-    .brand-sub { font-size: 12px; color: var(--muted); }
-    .offline-pill {
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .brand-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .desktop-nav {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .nav-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-soft);
+      padding: 8px 13px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: #ecfdf5;
-      color: #065f46;
-      border: 1px solid #a7f3d0;
-      border-radius: 999px;
-      padding: 4px 12px;
-      font-size: 12px;
-      font-weight: 700;
+      transition: background-color 0.15s ease, color 0.15s ease;
     }
-    .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
-    .tab-btn {
+    .nav-btn:hover { background: #f1f5f9; }
+    .nav-btn.active { background: var(--navy); color: #fff; }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .mobile-menu-btn {
+      display: none;
+      padding: 8px 10px;
+      border-radius: 8px;
       border: 1px solid var(--border);
       background: #fff;
-      color: #334155;
-      padding: 8px 14px;
-      border-radius: 8px;
-      font-size: 13px;
-      font-weight: 700;
+      color: var(--text-soft);
       cursor: pointer;
+      font-size: 14px;
+      font-weight: 700;
     }
-    .tab-btn.active {
-      background: var(--navy);
-      color: #fff;
-      border-color: var(--navy);
+    .mobile-drawer {
+      display: none;
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      flex-direction: column;
+      gap: 6px;
     }
-    .container {
-      max-width: 1280px;
+    .mobile-drawer.open { display: flex; }
+
+    .workspace {
+      flex: 1;
+      max-width: 1440px;
+      width: 100%;
       margin: 0 auto;
-      padding: 18px;
+      display: flex;
+    }
+    .sidebar {
+      width: 248px;
+      flex-shrink: 0;
+      border-left: 1px solid var(--border);
+      background: #fff;
+      padding: 20px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      justify-content: space-between;
+      gap: 20px;
     }
+    .sidebar-section-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #94a3b8;
+      margin-bottom: 8px;
+    }
+    .sidebar-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .side-btn {
+      width: 100%;
+      text-align: right;
+      border: 0;
+      background: transparent;
+      color: var(--text-soft);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+    .side-btn:hover { background: #f8fafc; }
+    .side-btn.active { background: #f1f5f9; color: var(--navy); font-weight: 700; }
+
+    .sidebar-user {
+      padding-top: 14px;
+      border-top: 1px solid var(--border-soft);
+      font-size: 12px;
+    }
+    .main-area {
+      flex: 1;
+      min-width: 0;
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    @media (max-width: 1024px) {
+      .sidebar { display: none; }
+      .desktop-nav { display: none; }
+      .mobile-menu-btn { display: inline-flex; align-items: center; justify-content: center; }
+      .main-area { padding: 14px; gap: 14px; }
+    }
+    @media (max-width: 640px) {
+      .header-user-meta { display: none; }
+      .topbar-inner { padding: 0 12px; gap: 10px; }
+    }
+
     .card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -190,14 +371,14 @@ export function buildOfflineDesktopHtml(
     .toolbar {
       display: flex;
       flex-wrap: wrap;
-      align-items: flex-end;
+      align-items: center;
       justify-content: space-between;
       gap: 14px;
     }
     .field-group { display: flex; flex-direction: column; gap: 4px; }
     .label { font-size: 12px; font-weight: 700; color: var(--muted); }
     .input, .select, .textarea {
-      border: 1px solid #cbd5e1;
+      border: 1px solid var(--border);
       border-radius: 8px;
       padding: 8px 12px;
       font-size: 14px;
@@ -212,24 +393,28 @@ export function buildOfflineDesktopHtml(
     .btn {
       border: 1px solid transparent;
       border-radius: 8px;
-      padding: 9px 14px;
-      font-size: 13px;
+      padding: 8px 14px;
+      font-size: 12px;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 6px;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, filter 0.15s ease;
     }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary { background: var(--navy); color: #fff; }
-    .btn-primary:hover { background: var(--navy-dark); }
+    .btn-primary:hover:not(:disabled) { background: var(--navy-dark); }
     .btn-gold { background: var(--gold); color: #fff; }
-    .btn-gold:hover { filter: brightness(0.95); }
-    .btn-outline { background: #fff; border-color: #cbd5e1; color: #1e293b; }
-    .btn-outline:hover { background: #f8fafc; }
+    .btn-gold:hover:not(:disabled) { filter: brightness(0.95); }
+    .btn-outline { background: #fff; border-color: var(--border); color: var(--text-soft); }
+    .btn-outline:hover:not(:disabled) { background: #f8fafc; }
     .btn-danger { background: #fff; border-color: #fecaca; color: #b91c1c; }
-    .btn-danger:hover { background: #fef2f2; }
+    .btn-danger:hover:not(:disabled) { background: #fef2f2; }
     .btn-sm { padding: 6px 10px; font-size: 12px; }
+
     .term-switch {
       display: inline-flex;
       background: #f1f5f9;
@@ -246,15 +431,17 @@ export function buildOfflineDesktopHtml(
       font-weight: 700;
       color: #475569;
       cursor: pointer;
+      white-space: nowrap;
     }
     .term-btn.active {
       background: #fff;
       color: var(--text);
       box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
     }
+
     .grid-scores {
       display: grid;
-      grid-template-columns: 310px 1fr;
+      grid-template-columns: 300px 1fr;
       gap: 16px;
       align-items: start;
     }
@@ -303,10 +490,37 @@ export function buildOfflineDesktopHtml(
     th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: center; }
     th { background: #f1f5f9; color: var(--navy); font-weight: 700; }
     td.right, th.right { text-align: right; }
+
+    .class-row {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .class-row:last-child { border-bottom: 0; }
+    .class-title-btn {
+      border: 0;
+      background: transparent;
+      padding: 0;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+      cursor: pointer;
+      text-align: right;
+    }
+    .class-title-btn:hover, .class-title-btn.active {
+      color: var(--navy);
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+
     .banner {
       padding: 10px 14px;
       border-radius: 10px;
-      font-size: 13px;
+      font-size: 12px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -316,11 +530,12 @@ export function buildOfflineDesktopHtml(
     .banner-info { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; }
     .banner-warn { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
     .banner-ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
+
     .toast {
       position: fixed;
       bottom: 20px;
       left: 20px;
-      z-index: 50;
+      z-index: 60;
       background: #0f172a;
       color: #fff;
       padding: 10px 16px;
@@ -350,56 +565,101 @@ export function buildOfflineDesktopHtml(
   </div>
   <div id="runtime-error-box" style="display:none;max-width:680px;margin:16px auto;padding:14px 18px;background:#fef2f2;border:2px solid #ef4444;border-radius:12px;color:#991b1b;font-family:Tahoma,Arial,sans-serif;font-size:13px;line-height:1.7;"></div>
 
-  <div class="no-print" id="app-root" style="display:none;">
+  <!-- Operator Sign-In / Name Gate (shown only when username is not set or user clicks switch user) -->
+  <div id="operator-gate" class="no-print gate-wrap" style="display:none;"></div>
+
+  <!-- Main Workspace Shell (mirrors phone/web App.tsx) -->
+  <div class="no-print shell" id="app-root" style="display:none;">
     <header class="topbar">
       <div class="topbar-inner">
+        <!-- Zone 1: Mobile Menu + Crest + Brand -->
         <div class="brand">
+          <button type="button" id="mobile-menu-toggle" class="mobile-menu-btn" aria-label="القائمة الرئيسية">☰</button>
           <span id="header-logo-wrap"></span>
-          <div>
+          <div style="min-width:0;">
             <div class="brand-title" id="header-school-name">نظام نتائج مدرسة الحرم المكي</div>
-            <div class="brand-sub" id="header-year-label">نسخة العمل على الكمبيوتر بدون إنترنت</div>
+            <div class="brand-sub" id="header-year-label">العام الدراسي 2026 / 2027 · بدون إنترنت</div>
           </div>
-          <span class="offline-pill">● يعمل بدون إنترنت — حفظ تلقائي محلي</span>
         </div>
 
-        <nav class="tabs">
-          <button type="button" class="tab-btn active" data-tab="scores">إدخال الدرجات والطلاب</button>
-          <button type="button" class="tab-btn" data-tab="results">النتائج والطباعة</button>
-          <button type="button" class="tab-btn" data-tab="sync">الصفوف والمزامنة للهاتف</button>
+        <!-- Zone 2: Horizontal Navigation (mirrors phone/web header tabs) -->
+        <nav class="desktop-nav" aria-label="التنقل الرئيسي">
+          <button type="button" class="nav-btn active" data-tab="scores">إدخال الدرجات</button>
+          <button type="button" class="nav-btn" data-tab="results">كشوف النتائج</button>
+          <button type="button" class="nav-btn" data-tab="classes">إدارة الصفوف والطلاب</button>
+          <button type="button" class="nav-btn" data-tab="sync">المزامنة للهاتف</button>
         </nav>
+
+        <!-- Zone 3: End Actions + Signed-in Operator Identity -->
+        <div class="header-actions">
+          <div class="header-user-meta" style="text-align:left;padding-left:8px;border-left:1px solid var(--border);">
+            <div id="header-operator-name" style="font-size:12px;font-weight:700;color:var(--text);"></div>
+            <div id="header-operator-role" style="font-size:11px;color:var(--muted);"></div>
+          </div>
+          <button type="button" id="quick-export-sync-btn" class="btn btn-outline">تصدير المزامنة</button>
+          <button type="button" id="header-switch-user-btn" class="btn btn-outline">تبديل المستخدم</button>
+        </div>
+      </div>
+
+      <!-- Mobile Drawer (mirrors phone App.tsx mobileMenuOpen) -->
+      <div id="mobile-drawer" class="mobile-drawer">
+        <button type="button" class="side-btn" data-tab="scores">إدخال الدرجات</button>
+        <button type="button" class="side-btn" data-tab="results">كشوف النتائج</button>
+        <button type="button" class="side-btn" data-tab="classes">إدارة الصفوف والطلاب</button>
+        <button type="button" class="side-btn" data-tab="sync">المزامنة للهاتف</button>
+        <div id="mobile-drawer-user" style="padding-top:8px;margin-top:4px;border-top:1px solid var(--border-soft);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);"></div>
       </div>
     </header>
 
-    <main class="container">
-      <div id="draft-banner" class="banner banner-info" style="display:none;"></div>
-      <div id="sync-download-banner" class="banner banner-ok" style="display:none;"></div>
-
-      <section class="card toolbar">
-        <div style="display:flex; flex-wrap:wrap; gap:14px; align-items:flex-end;">
-          <div class="field-group">
-            <label class="label" for="class-select">الصف الدراسي</label>
-            <select id="class-select" class="select" style="min-width:220px;"></select>
-          </div>
-          <div class="field-group">
-            <span class="label">الفترة الدراسية</span>
-            <div class="term-switch">
-              <button type="button" class="term-btn active" data-term="first">الفترة الأولى</button>
-              <button type="button" class="term-btn" data-term="last">الفترة الأخيرة</button>
+    <div class="workspace">
+      <!-- Fixed 248px Desktop Right Sidebar (mirrors phone/web App.tsx) -->
+      <aside class="sidebar">
+        <div style="display:flex;flex-direction:column;gap:22px;">
+          <div>
+            <div class="sidebar-section-title">أقسام النظام</div>
+            <div class="sidebar-nav">
+              <button type="button" class="side-btn active" data-tab="scores">إدخال الدرجات</button>
+              <button type="button" class="side-btn" data-tab="results">كشوف النتائج</button>
+              <button type="button" class="side-btn" data-tab="classes">إدارة الصفوف والطلاب</button>
+              <button type="button" class="side-btn" data-tab="sync">المزامنة للهاتف</button>
             </div>
           </div>
+
+          <div id="sidebar-class-summary"></div>
         </div>
 
-        <div class="row-actions">
-          <button type="button" id="quick-export-sync-btn" class="btn btn-gold">
-            تصدير ملف المزامنة للهاتف (.json)
-          </button>
-        </div>
-      </section>
+        <div class="sidebar-user" id="sidebar-user-card"></div>
+      </aside>
 
-      <section id="tab-scores"></section>
-      <section id="tab-results" style="display:none;"></section>
-      <section id="tab-sync" style="display:none;"></section>
-    </main>
+      <!-- Main Workspace Area -->
+      <main class="main-area">
+        <div id="draft-banner" class="banner banner-info" style="display:none;"></div>
+        <div id="sync-download-banner" class="banner banner-ok" style="display:none;"></div>
+
+        <!-- Shared Class + Term Toolbar (shown on scores & results, hidden on classes & sync like App.tsx) -->
+        <section class="card toolbar" id="shared-toolbar">
+          <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;">
+            <div class="field-group">
+              <label class="label" for="class-select">الصف الدراسي</label>
+              <select id="class-select" class="select" style="min-width:210px;"></select>
+            </div>
+            <div class="field-group">
+              <span class="label">الفترة الدراسية</span>
+              <div class="term-switch">
+                <button type="button" class="term-btn active" data-term="first">الفترة الأولى</button>
+                <button type="button" class="term-btn" data-term="last">الفترة الأخيرة</button>
+              </div>
+            </div>
+          </div>
+          <div id="toolbar-header-lines" style="font-size:12px;color:var(--muted);line-height:1.6;"></div>
+        </section>
+
+        <section id="tab-scores"></section>
+        <section id="tab-results" style="display:none;"></section>
+        <section id="tab-classes" style="display:none;"></section>
+        <section id="tab-sync" style="display:none;"></section>
+      </main>
+    </div>
   </div>
 
   <section id="print-root" class="print-only"></section>
@@ -410,6 +670,7 @@ export function buildOfflineDesktopHtml(
     (function () {
       var jsWarn = document.getElementById('js-warning');
       var appRoot = document.getElementById('app-root');
+      var gateRoot = document.getElementById('operator-gate');
       var errBox = document.getElementById('runtime-error-box');
 
       function showFatalError(message) {
@@ -428,13 +689,26 @@ export function buildOfflineDesktopHtml(
 
       try {
       var STORAGE_KEY = 'haram_school_offline_pc_v1';
+      var OPERATOR_KEY = 'haram_school_offline_pc_operator_v1';
       var seedEl = document.getElementById('seed-data');
       var seedRaw = seedEl ? (seedEl.textContent || seedEl.innerHTML || '{}') : '{}';
       var seedParsed = JSON.parse(seedRaw);
       var seedPayload = normalizeSchoolData(seedParsed.payload || {});
+      var seedOperator = normalizeOperator(seedParsed.operator);
       var logoDataUrl = typeof seedParsed.logoDataUrl === 'string' && seedParsed.logoDataUrl.indexOf('data:image/') === 0
         ? seedParsed.logoDataUrl
         : '';
+
+      function normalizeOperator(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        var name = String(raw.displayName || '').trim().slice(0, 80);
+        if (!name) return null;
+        return {
+          displayName: name,
+          username: String(raw.username || '').trim().slice(0, 100),
+          roleLabel: String(raw.roleLabel || 'مستخدم نسخة الكمبيوتر').trim().slice(0, 60)
+        };
+      }
 
       function normalizeSchoolData(raw) {
         var obj = raw && typeof raw === 'object' ? raw : {};
@@ -485,6 +759,31 @@ export function buildOfflineDesktopHtml(
         return JSON.parse(JSON.stringify(obj));
       }
 
+      function loadOperator() {
+        try {
+          var savedRaw = localStorage.getItem(OPERATOR_KEY);
+          if (savedRaw) {
+            var parsed = JSON.parse(savedRaw);
+            var op = normalizeOperator(parsed && parsed.operator ? parsed.operator : parsed);
+            var sameSeed = parsed && parsed.seedExportedAt && parsed.seedExportedAt === seedPayload.exportedAt;
+            if (op && (sameSeed || !seedOperator || parsed.custom)) {
+              return op;
+            }
+          }
+        } catch (e) {}
+        return seedOperator ? clone(seedOperator) : null;
+      }
+
+      function saveOperator(op, isCustom) {
+        try {
+          localStorage.setItem(OPERATOR_KEY, JSON.stringify({
+            seedExportedAt: seedPayload.exportedAt,
+            custom: Boolean(isCustom),
+            operator: op
+          }));
+        } catch (e) {}
+      }
+
       function loadState() {
         try {
           var saved = localStorage.getItem(STORAGE_KEY);
@@ -509,19 +808,29 @@ export function buildOfflineDesktopHtml(
       }
 
       var loaded = loadState();
+      var initialOperator = loadOperator();
       var state = {
         data: loaded.data,
         fromLocal: loaded.fromLocal,
         dirty: loaded.dirty,
         newerSeedAvailable: loaded.newerSeedAvailable,
         savedAt: loaded.savedAt,
+        operator: initialOperator,
+        gateOpen: !initialOperator,
+        mobileMenuOpen: false,
         tab: 'scores',
         term: 'first',
         selectedClassId: loaded.data.classes[0] ? loaded.data.classes[0].id : '',
         selectedStudentId: '',
         searchQuery: '',
         editingStudentName: false,
-        confirmResetOpen: false
+        confirmResetOpen: false,
+        expandedClassId: null,
+        detailSection: null,
+        editingClassId: null,
+        editingSubjId: null,
+        editingAdminStudentId: null,
+        showBulkBox: false
       };
 
       function persistState() {
@@ -544,6 +853,7 @@ export function buildOfflineDesktopHtml(
       var toastTimer = null;
       function showToast(msg) {
         var el = document.getElementById('toast');
+        if (!el) return;
         el.textContent = msg;
         el.style.display = 'block';
         if (toastTimer) clearTimeout(toastTimer);
@@ -569,6 +879,14 @@ export function buildOfflineDesktopHtml(
           return classes[0];
         }
         state.selectedClassId = '';
+        return null;
+      }
+
+      function getClassById(cid) {
+        var classes = state.data.classes || [];
+        for (var i = 0; i < classes.length; i++) {
+          if (classes[i].id === cid) return classes[i];
+        }
         return null;
       }
 
@@ -719,13 +1037,147 @@ export function buildOfflineDesktopHtml(
         };
       }
 
-      function renderHeader() {
+      function renderOperatorGate() {
+        if (!gateRoot) return;
+        var header = resolveHeader(null);
+        var cur = state.operator || { displayName: '', username: '', roleLabel: 'مرشد صف معتمد' };
+        gateRoot.innerHTML =
+          '<div class="gate-card">' +
+            '<div class="gate-brand">' +
+              '<div>' +
+                '<div class="gate-logo-box">' + logoHtml(64, 64) + '</div>' +
+                '<h1 style="margin:0;font-size:20px;line-height:1.4;">' + esc(header.schoolName) + '</h1>' +
+                '<p style="margin:10px 0 0 0;font-size:13px;color:#e2e8f0;line-height:1.7;">نسخة العمل على الكمبيوتر بدون إنترنت، مطابقة لنسخة الهاتف لرصد الدرجات وإصدار الشهادات وكشوف النتائج.</p>' +
+              '</div>' +
+              '<div style="border-top:1px solid rgba(255,255,255,0.2);padding-top:14px;font-size:12px;color:#e2e8f0;">' +
+                '<div>' + esc(header.ministryLine) + '</div>' +
+                '<div>' + esc(header.localityLine) + ' · ' + esc(header.officeLine) + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<form id="operator-gate-form" class="gate-form">' +
+              '<h2 style="margin:0;font-size:18px;color:var(--text);">تحديد اسم المستخدم للدخول</h2>' +
+              '<p style="margin:0;font-size:13px;color:var(--muted);">أدخل اسمك وصفتك الوظيفية ليظهر اسم المستخدم في واجهة البرنامج أثناء العمل.</p>' +
+              '<div class="field-group">' +
+                '<label class="label" for="gate-display-name">اسم المستخدم (الاسم الكامل)</label>' +
+                '<input type="text" id="gate-display-name" class="input" maxlength="80" value="' + esc(cur.displayName) + '" placeholder="مثال: الأستاذ علي محمد" required />' +
+              '</div>' +
+              '<div class="field-group">' +
+                '<label class="label" for="gate-role-label">الصفة الوظيفية</label>' +
+                '<select id="gate-role-label" class="select">' +
+                  '<option value="المدير والمشرف"' + (cur.roleLabel === 'المدير والمشرف' ? ' selected' : '') + '>المدير والمشرف</option>' +
+                  '<option value="وكيل المدرسة"' + (cur.roleLabel === 'وكيل المدرسة' ? ' selected' : '') + '>وكيل المدرسة</option>' +
+                  '<option value="مرشد صف معتمد"' + (cur.roleLabel === 'مرشد صف معتمد' || !cur.roleLabel ? ' selected' : '') + '>مرشد صف معتمد</option>' +
+                '</select>' +
+              '</div>' +
+              '<div class="field-group">' +
+                '<label class="label" for="gate-username">اسم الحساب أو البريد (اختياري)</label>' +
+                '<input type="text" id="gate-username" class="input" maxlength="100" dir="ltr" value="' + esc(cur.username || '') + '" placeholder="username or email" />' +
+              '</div>' +
+              '<div class="row-actions" style="margin-top:6px;">' +
+                '<button type="submit" class="btn btn-primary" style="flex:1;padding:11px 16px;font-size:14px;">دخول للنظام</button>' +
+                (state.operator ? '<button type="button" id="gate-cancel-btn" class="btn btn-outline" style="padding:11px 16px;">رجوع</button>' : '') +
+              '</div>' +
+            '</form>' +
+          '</div>';
+
+        document.getElementById('operator-gate-form').onsubmit = function (e) {
+          e.preventDefault();
+          var dName = (document.getElementById('gate-display-name').value || '').trim().slice(0, 80);
+          var rLabel = (document.getElementById('gate-role-label').value || 'مرشد صف معتمد').trim().slice(0, 60);
+          var uName = (document.getElementById('gate-username').value || '').trim().slice(0, 100);
+          if (!dName) {
+            showToast('يرجى كتابة اسم المستخدم أولاً.');
+            return;
+          }
+          state.operator = { displayName: dName, roleLabel: rLabel, username: uName || dName };
+          state.gateOpen = false;
+          saveOperator(state.operator, true);
+          showToast('مرحباً ' + dName);
+          renderAll();
+        };
+
+        var cancelBtn = document.getElementById('gate-cancel-btn');
+        if (cancelBtn) {
+          cancelBtn.onclick = function () {
+            state.gateOpen = false;
+            renderAll();
+          };
+        }
+      }
+
+      function renderShellChrome() {
         var cls = getActiveClass();
         var header = resolveHeader(cls);
-        document.getElementById('header-logo-wrap').innerHTML = logoHtml(42, 42);
-        document.getElementById('header-school-name').textContent = header.schoolName;
-        document.getElementById('header-year-label').textContent = 'العام الدراسي ' + header.academicYear + ' — نسخة الكمبيوتر بدون إنترنت';
+        var op = state.operator || { displayName: 'مستخدم محلي', username: '', roleLabel: 'نسخة الكمبيوتر' };
 
+        document.getElementById('header-logo-wrap').innerHTML = logoHtml(36, 36);
+        document.getElementById('header-school-name').textContent = header.schoolName;
+        document.getElementById('header-year-label').textContent = 'العام الدراسي ' + header.academicYear + ' · بدون إنترنت';
+        document.getElementById('header-operator-name').textContent = op.displayName;
+        document.getElementById('header-operator-role').textContent = op.roleLabel;
+
+        var drawer = document.getElementById('mobile-drawer');
+        if (drawer) drawer.classList.toggle('open', Boolean(state.mobileMenuOpen));
+        var toggleBtn = document.getElementById('mobile-menu-toggle');
+        if (toggleBtn) toggleBtn.textContent = state.mobileMenuOpen ? '✕' : '☰';
+
+        var mobileUser = document.getElementById('mobile-drawer-user');
+        if (mobileUser) {
+          mobileUser.innerHTML =
+            '<span>' + esc(op.displayName) + ' · ' + esc(op.roleLabel) + '</span>' +
+            '<button type="button" id="mobile-switch-user-btn" class="btn btn-outline btn-sm">تبديل المستخدم</button>';
+          document.getElementById('mobile-switch-user-btn').onclick = function () {
+            state.mobileMenuOpen = false;
+            state.gateOpen = true;
+            renderAll();
+          };
+        }
+
+        // Sidebar bottom user profile card (identical structure to App.tsx)
+        var userCard = document.getElementById('sidebar-user-card');
+        if (userCard) {
+          userCard.innerHTML =
+            '<div style="font-weight:700;color:var(--text);font-size:13px;">' + esc(op.displayName) + '</div>' +
+            '<div style="color:var(--muted);margin-top:2px;">' + esc(op.roleLabel) + '</div>' +
+            (op.username ? '<div class="num" style="color:#94a3b8;margin-top:3px;max-width:100%;overflow:hidden;text-overflow:ellipsis;">' + esc(op.username) + '</div>' : '') +
+            '<button type="button" id="sidebar-sync-btn" class="btn btn-outline" style="width:100%;margin-top:10px;color:var(--navy);">المزامنة للهاتف</button>' +
+            '<button type="button" id="sidebar-switch-user-btn" class="btn btn-outline" style="width:100%;margin-top:6px;">تبديل المستخدم</button>';
+
+          document.getElementById('sidebar-sync-btn').onclick = function () {
+            state.tab = 'sync';
+            renderAll();
+          };
+          document.getElementById('sidebar-switch-user-btn').onclick = function () {
+            state.gateOpen = true;
+            renderAll();
+          };
+        }
+
+        // Sidebar current class summary (visible on scores & results, hidden on classes & sync like App.tsx)
+        var summaryBox = document.getElementById('sidebar-class-summary');
+        if (summaryBox) {
+          if (state.tab === 'classes' || state.tab === 'sync') {
+            summaryBox.innerHTML = '';
+          } else if (!cls) {
+            summaryBox.innerHTML =
+              '<div class="sidebar-section-title">ملخص الصف الحالي</div>' +
+              '<div style="font-size:12px;color:var(--muted);">لا يوجد صف محدد</div>';
+          } else {
+            var sum = computeClassSummary(cls, state.term);
+            var stageText = cls.stage === 'middle' ? 'المرحلة المتوسطة' : 'المرحلة الابتدائية';
+            summaryBox.innerHTML =
+              '<div class="sidebar-section-title">ملخص الصف الحالي</div>' +
+              '<div style="font-size:12px;color:var(--text-soft);display:flex;flex-direction:column;gap:5px;">' +
+                '<div style="font-weight:700;color:var(--text);">' + esc(cls.name) + '</div>' +
+                '<div style="color:var(--muted);">' + esc(stageText) + '</div>' +
+                '<div class="num">الطلاب: ' + (cls.students || []).length + '</div>' +
+                '<div class="num">المواد: ' + (cls.subjects || []).length + '</div>' +
+                '<div class="num">المرصود مكتمل: ' + sum.completeCount + ' / ' + sum.totalStudents + '</div>' +
+              '</div>';
+          }
+        }
+
+        // Draft banner
         var banner = document.getElementById('draft-banner');
         if (state.fromLocal) {
           banner.style.display = 'flex';
@@ -734,7 +1186,7 @@ export function buildOfflineDesktopHtml(
             '<span>' +
             (state.newerSeedAvailable
               ? 'يوجد نسخة مدرسية أحدث مدمجة في هذا الملف، بينما توجد تعديلات محلية محفوظة مسبقاً على هذا الكمبيوتر. '
-              : 'تعمل الآن على البيانات المحفوظة محلياً على هذا الكمبيوتر') +
+              : 'حفظ تلقائي محلي نشط على هذا الكمبيوتر') +
             (state.savedAt ? ' (آخر حفظ: <span class="num">' + esc(state.savedAt.slice(0, 16).replace('T', ' ')) + '</span>)' : '') +
             '</span>' +
             '<div class="row-actions">' +
@@ -747,7 +1199,7 @@ export function buildOfflineDesktopHtml(
 
           var askBtn = document.getElementById('ask-reset-btn');
           if (askBtn) {
-            askBtn.onclick = function () { state.confirmResetOpen = true; renderHeader(); };
+            askBtn.onclick = function () { state.confirmResetOpen = true; renderShellChrome(); };
           }
           var yesBtn = document.getElementById('confirm-reset-yes');
           if (yesBtn) {
@@ -761,16 +1213,24 @@ export function buildOfflineDesktopHtml(
               state.confirmResetOpen = false;
               state.selectedClassId = state.data.classes[0] ? state.data.classes[0].id : '';
               state.selectedStudentId = '';
+              state.expandedClassId = null;
+              state.detailSection = null;
               showToast('تم تحميل البيانات المدمجة بنجاح.');
               renderAll();
             };
           }
           var noBtn = document.getElementById('confirm-reset-no');
           if (noBtn) {
-            noBtn.onclick = function () { state.confirmResetOpen = false; renderHeader(); };
+            noBtn.onclick = function () { state.confirmResetOpen = false; renderShellChrome(); };
           }
         } else {
           banner.style.display = 'none';
+        }
+
+        // Shared toolbar visibility (hidden on classes & sync like App.tsx)
+        var toolbar = document.getElementById('shared-toolbar');
+        if (toolbar) {
+          toolbar.style.display = (state.tab === 'scores' || state.tab === 'results') ? 'flex' : 'none';
         }
 
         var select = document.getElementById('class-select');
@@ -784,10 +1244,15 @@ export function buildOfflineDesktopHtml(
           }).join('');
         }
 
+        var linesEl = document.getElementById('toolbar-header-lines');
+        if (linesEl) {
+          linesEl.innerHTML = '<div>' + esc(header.ministryLine) + '</div><div>' + esc(header.localityLine) + ' · ' + esc(header.officeLine) + '</div>';
+        }
+
         document.querySelectorAll('.term-btn').forEach(function (btn) {
           btn.classList.toggle('active', btn.getAttribute('data-term') === state.term);
         });
-        document.querySelectorAll('.tab-btn').forEach(function (btn) {
+        document.querySelectorAll('[data-tab]').forEach(function (btn) {
           btn.classList.toggle('active', btn.getAttribute('data-tab') === state.tab);
         });
       }
@@ -796,7 +1261,14 @@ export function buildOfflineDesktopHtml(
         var container = document.getElementById('tab-scores');
         var cls = getActiveClass();
         if (!cls) {
-          container.innerHTML = '<div class="card">لا توجد صفوف مسجلة حالياً. انتقل إلى تبويب «الصفوف والمزامنة للهاتف» لإضافة صف ومواد.</div>';
+          container.innerHTML =
+            '<div class="card" style="text-align:center;padding:36px;">' +
+              '<div style="font-size:15px;font-weight:700;margin-bottom:8px;">لا توجد صفوف مسجلة حالياً</div>' +
+              '<p style="font-size:13px;color:var(--muted);margin:0 0 14px 0;">انتقل إلى «إدارة الصفوف والطلاب» لإضافة الصف الأول والمواد.</p>' +
+              '<button type="button" id="go-classes-from-empty" class="btn btn-primary">الانتقال إلى إدارة الصفوف والطلاب</button>' +
+            '</div>';
+          var goBtn = document.getElementById('go-classes-from-empty');
+          if (goBtn) goBtn.onclick = function () { state.tab = 'classes'; renderAll(); };
           return;
         }
 
@@ -821,7 +1293,7 @@ export function buildOfflineDesktopHtml(
         }
 
         var listHtml = filtered.length === 0
-          ? '<div style="padding:18px;text-align:center;color:#64748b;font-size:13px;">لا يوجد طلاب مطابقون. أضف طالباً جديداً من الحقل أعلاه.</div>'
+          ? '<div style="padding:18px;text-align:center;color:#64748b;font-size:13px;">لا يوجد طلاب مطابقون. يمكنك إضافة طالب جديد أدناه أو من إدارة الصفوف.</div>'
           : filtered.map(function (r) {
               var hasAny = r.rows.some(function (row) { return row.score !== null; });
               var badgeClass = r.complete ? 'badge-ok' : hasAny ? 'badge-warn' : 'badge-muted';
@@ -887,7 +1359,7 @@ export function buildOfflineDesktopHtml(
               '</div>' +
 
               ((cls.subjects || []).length === 0
-                ? '<div class="banner banner-warn">لا توجد مواد مضافة لهذا الصف. أضف المواد من تبويب «الصفوف والمزامنة للهاتف».</div>'
+                ? '<div class="banner banner-warn"><span>لا توجد مواد مضافة لهذا الصف. أضف المواد من «إدارة الصفوف والطلاب».</span><button type="button" id="go-add-subjects-btn" class="btn btn-primary btn-sm">إضافة مواد الآن</button></div>'
                 : '<div class="table-wrap"><table><thead><tr><th class="right">المادة</th><th>الدرجة الكاملة</th><th>درجة النجاح</th><th>درجة الطالب</th><th>التقييم</th></tr></thead><tbody>' + subjectRowsHtml + '</tbody></table></div>') +
 
               '<div class="field-group">' +
@@ -906,15 +1378,15 @@ export function buildOfflineDesktopHtml(
           '<div class="grid-scores">' +
             '<aside class="card">' +
               '<div class="field-group" style="margin-bottom:10px;">' +
-                '<label class="label" for="new-student-name">إضافة طالب جديد لهذا الصف</label>' +
+                '<label class="label" for="new-student-name">إضافة طالب سريع لهذا الصف</label>' +
                 '<div class="row-actions">' +
-                  '<input type="text" id="new-student-name" class="input" maxlength="100" placeholder="اسم الطالب الرباعي..." style="flex:1;min-width:150px;" />' +
+                  '<input type="text" id="new-student-name" class="input" maxlength="100" placeholder="اسم الطالب الرباعي..." style="flex:1;min-width:140px;" />' +
                   '<button type="button" id="add-student-btn" class="btn btn-primary btn-sm">+ إضافة</button>' +
                 '</div>' +
               '</div>' +
               '<div class="field-group">' +
-                '<label class="label" for="student-search">بحث سريع بالاسم (<span class="num">' + summary.totalStudents + '</span> طالب)</label>' +
-                '<input type="text" id="student-search" class="input" value="' + esc(state.searchQuery) + '" placeholder="ابحث عن طالب..." />' +
+                '<label class="label" for="student-search">قائمة الطلاب (<span class="num">' + summary.totalStudents + '</span> طالب)</label>' +
+                '<input type="text" id="student-search" class="input" value="' + esc(state.searchQuery) + '" placeholder="ابحث باسم الطالب..." />' +
               '</div>' +
               '<div class="student-list" id="student-list-box">' + listHtml + '</div>' +
             '</aside>' +
@@ -932,6 +1404,16 @@ export function buildOfflineDesktopHtml(
         }
         bindStudentListClicks();
 
+        var goAddSubjBtn = document.getElementById('go-add-subjects-btn');
+        if (goAddSubjBtn) {
+          goAddSubjBtn.onclick = function () {
+            state.tab = 'classes';
+            state.expandedClassId = cls.id;
+            state.detailSection = 'subjects';
+            renderAll();
+          };
+        }
+
         document.getElementById('add-student-btn').onclick = function () {
           var inp = document.getElementById('new-student-name');
           var name = (inp.value || '').trim().slice(0, 100);
@@ -940,6 +1422,10 @@ export function buildOfflineDesktopHtml(
             return;
           }
           if (!Array.isArray(cls.students)) cls.students = [];
+          if (cls.students.some(function (s) { return s.name.trim() === name; })) {
+            showToast('هذا الطالب موجود بالفعل في الصف.');
+            return;
+          }
           var newId = makeId('st');
           var maxOrder = cls.students.reduce(function (m, s) { return Math.max(m, Number(s.order) || 0); }, 0);
           cls.students.push({ id: newId, name: name, order: maxOrder + 1 });
@@ -1050,7 +1536,7 @@ export function buildOfflineDesktopHtml(
               var rawStr = (inp.value || '').trim();
               var statusCell = document.getElementById('subj-status-' + sid);
               if (rawStr === '') {
-                inp.style.borderColor = '#cbd5e1';
+                inp.style.borderColor = '#e2e8f0';
                 if (statusCell) {
                   statusCell.innerHTML = '<span class="badge badge-muted">—</span>';
                 }
@@ -1061,7 +1547,7 @@ export function buildOfflineDesktopHtml(
                 hasInvalid = true;
                 inp.style.borderColor = '#dc2626';
               } else {
-                inp.style.borderColor = '#cbd5e1';
+                inp.style.borderColor = '#e2e8f0';
                 nextValues[sid] = num;
               }
               if (statusCell) {
@@ -1085,7 +1571,7 @@ export function buildOfflineDesktopHtml(
             }
             if (showMsg) {
               showToast(hasInvalid ? 'يرجى مراجعة الدرجات المحددة بالأحمر (خارج الدرجة الكاملة).' : 'تم حفظ درجات وملاحظات الطالب محلياً.');
-              renderScoresTab();
+              renderAll();
             }
           }
 
@@ -1178,19 +1664,463 @@ export function buildOfflineDesktopHtml(
         });
       }
 
+      /* Classes Management Tab — Progressive Disclosure matching AdminView.tsx */
+      function renderClassesTab() {
+        var container = document.getElementById('tab-classes');
+        var classes = (state.data.classes || []).slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+        var detailCls = state.expandedClassId ? getClassById(state.expandedClassId) : null;
+        if (!detailCls && state.expandedClassId) {
+          state.expandedClassId = null;
+          state.detailSection = null;
+        }
+
+        var classesRowsHtml = classes.length === 0
+          ? '<div style="padding:18px 0;color:var(--muted);font-size:13px;">لا توجد صفوف مسجلة بعد. أضف الصف الأول من النموذج أعلاه.</div>'
+          : classes.map(function (cls) {
+              var isEditing = state.editingClassId === cls.id;
+              var isExpanded = state.expandedClassId === cls.id;
+              var stageText = cls.stage === 'middle' ? 'متوسط' : 'ابتدائي';
+              if (isEditing) {
+                return '<div class="class-row">' +
+                  '<div class="row-actions" style="flex:1;">' +
+                    '<input type="text" id="edit-class-name-input" class="input" maxlength="80" value="' + esc(cls.name) + '" style="min-width:180px;" />' +
+                    '<select id="edit-class-stage-select" class="select">' +
+                      '<option value="primary"' + (cls.stage !== 'middle' ? ' selected' : '') + '>ابتدائي</option>' +
+                      '<option value="middle"' + (cls.stage === 'middle' ? ' selected' : '') + '>متوسط</option>' +
+                    '</select>' +
+                  '</div>' +
+                  '<div class="row-actions">' +
+                    '<button type="button" id="save-class-edit-btn" class="btn btn-primary btn-sm">حفظ</button>' +
+                    '<button type="button" id="cancel-class-edit-btn" class="btn btn-outline btn-sm">إلغاء</button>' +
+                  '</div>' +
+                '</div>';
+              }
+              return '<div class="class-row">' +
+                '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+                  '<button type="button" class="class-title-btn' + (isExpanded ? ' active' : '') + '" data-select-class="' + esc(cls.id) + '">' + esc(cls.name) + '</button>' +
+                  '<span style="font-size:12px;color:var(--muted);">(' + esc(stageText) + ')</span>' +
+                '</div>' +
+                '<div class="row-actions">' +
+                  '<button type="button" class="btn ' + (isExpanded && state.detailSection === 'subjects' ? 'btn-primary' : 'btn-outline') + ' btn-sm" data-open-section="subjects" data-cid="' + esc(cls.id) + '">المواد والدرجات</button>' +
+                  '<button type="button" class="btn ' + (isExpanded && state.detailSection === 'students' ? 'btn-primary' : 'btn-outline') + ' btn-sm" data-open-section="students" data-cid="' + esc(cls.id) + '">الطلاب</button>' +
+                  '<button type="button" class="btn btn-outline btn-sm" data-edit-class="' + esc(cls.id) + '">تعديل</button>' +
+                  '<button type="button" class="btn btn-danger btn-sm" data-delete-class="' + esc(cls.id) + '">حذف</button>' +
+                '</div>' +
+              '</div>';
+            }).join('');
+
+        var detailPanelHtml = '';
+        if (detailCls && state.detailSection === null) {
+          detailPanelHtml =
+            '<div class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">' +
+              '<div style="font-size:14px;font-weight:700;">تم اختيار <span style="color:var(--navy);">' + esc(detailCls.name) + '</span> — اختر القسم لعرض تفاصيله:</div>' +
+              '<div class="row-actions">' +
+                '<button type="button" id="chooser-subjects-btn" class="btn btn-primary btn-sm">المواد والدرجات</button>' +
+                '<button type="button" id="chooser-students-btn" class="btn btn-primary btn-sm">الطلاب</button>' +
+                '<button type="button" id="chooser-hide-btn" class="btn btn-outline btn-sm">إخفاء</button>' +
+              '</div>' +
+            '</div>';
+        } else if (detailCls && state.detailSection === 'subjects') {
+          var subjRows = (detailCls.subjects || []).slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); }).map(function (s) {
+            if (state.editingSubjId === s.id) {
+              return '<tr>' +
+                '<td class="right"><input type="text" id="edit-subj-name" class="input" maxlength="80" value="' + esc(s.name) + '" style="width:100%;" /></td>' +
+                '<td><input type="number" id="edit-subj-max1" class="input num" min="1" max="1000" value="' + Number(s.maxFirst) + '" style="width:78px;text-align:center;" /></td>' +
+                '<td><input type="number" id="edit-subj-max2" class="input num" min="1" max="1000" value="' + Number(s.maxLast) + '" style="width:78px;text-align:center;" /></td>' +
+                '<td><div class="row-actions" style="justify-content:center;">' +
+                  '<button type="button" id="save-subj-edit-btn" class="btn btn-primary btn-sm">حفظ</button>' +
+                  '<button type="button" id="cancel-subj-edit-btn" class="btn btn-outline btn-sm">إلغاء</button>' +
+                '</div></td>' +
+              '</tr>';
+            }
+            return '<tr>' +
+              '<td class="right" style="font-weight:700;">' + esc(s.name) + '</td>' +
+              '<td class="num">' + Number(s.maxFirst) + '</td>' +
+              '<td class="num">' + Number(s.maxLast) + '</td>' +
+              '<td><div class="row-actions" style="justify-content:center;">' +
+                '<button type="button" class="btn btn-outline btn-sm" data-edit-subj="' + esc(s.id) + '">تعديل</button>' +
+                '<button type="button" class="btn btn-danger btn-sm" data-del-subj="' + esc(s.id) + '">حذف</button>' +
+              '</div></td>' +
+            '</tr>';
+          }).join('');
+
+          detailPanelHtml =
+            '<div style="display:flex;flex-direction:column;gap:14px;">' +
+              renderDetailSwitcher(detailCls) +
+              '<div class="card" style="display:flex;flex-direction:column;gap:14px;">' +
+                '<div>' +
+                  '<h3 style="margin:0;font-size:15px;color:var(--text);">مواد ' + esc(detailCls.name) + '</h3>' +
+                  '<p style="margin:4px 0 0 0;font-size:12px;color:var(--muted);">حدد الدرجة الكاملة لكل فترة بصورة مستقلة.</p>' +
+                '</div>' +
+                '<div class="row-actions" style="padding-bottom:12px;border-bottom:1px solid var(--border-soft);">' +
+                  '<input type="text" id="new-subj-name" class="input" maxlength="80" placeholder="اسم المادة..." style="flex:1;min-width:160px;" />' +
+                  '<input type="number" id="new-subj-max1" class="input num" value="50" min="1" max="1000" title="كاملة أولى" style="width:82px;text-align:center;" />' +
+                  '<input type="number" id="new-subj-max2" class="input num" value="50" min="1" max="1000" title="كاملة أخيرة" style="width:82px;text-align:center;" />' +
+                  '<button type="button" id="add-subj-btn" class="btn btn-primary">+ إضافة مادة</button>' +
+                '</div>' +
+                ((detailCls.subjects || []).length === 0
+                  ? '<div style="font-size:13px;color:var(--muted);padding:12px 0;">لا توجد مواد مضافة لهذا الصف بعد.</div>'
+                  : '<div class="table-wrap"><table><thead><tr><th class="right">المادة</th><th>كاملة ف1</th><th>كاملة ف2</th><th>إجراءات</th></tr></thead><tbody>' + subjRows + '</tbody></table></div>') +
+              '</div>' +
+            '</div>';
+        } else if (detailCls && state.detailSection === 'students') {
+          var studRows = (detailCls.students || []).slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); }).map(function (st, idx) {
+            if (state.editingAdminStudentId === st.id) {
+              return '<tr>' +
+                '<td class="num">' + (idx + 1) + '</td>' +
+                '<td class="right"><input type="text" id="edit-admin-student-name" class="input" maxlength="100" value="' + esc(st.name) + '" style="width:100%;" /></td>' +
+                '<td><div class="row-actions" style="justify-content:center;">' +
+                  '<button type="button" id="save-admin-student-btn" class="btn btn-primary btn-sm">حفظ</button>' +
+                  '<button type="button" id="cancel-admin-student-btn" class="btn btn-outline btn-sm">إلغاء</button>' +
+                '</div></td>' +
+              '</tr>';
+            }
+            return '<tr>' +
+              '<td class="num">' + (idx + 1) + '</td>' +
+              '<td class="right" style="font-weight:700;">' + esc(st.name) + '</td>' +
+              '<td><div class="row-actions" style="justify-content:center;">' +
+                '<button type="button" class="btn btn-outline btn-sm" data-edit-admin-st="' + esc(st.id) + '">تعديل</button>' +
+                '<button type="button" class="btn btn-danger btn-sm" data-del-admin-st="' + esc(st.id) + '">حذف</button>' +
+              '</div></td>' +
+            '</tr>';
+          }).join('');
+
+          detailPanelHtml =
+            '<div style="display:flex;flex-direction:column;gap:14px;">' +
+              renderDetailSwitcher(detailCls) +
+              '<div class="card" style="display:flex;flex-direction:column;gap:14px;">' +
+                '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">' +
+                  '<div>' +
+                    '<h3 style="margin:0;font-size:15px;color:var(--text);">طلاب ' + esc(detailCls.name) + ' (<span class="num">' + (detailCls.students || []).length + '</span>)</h3>' +
+                    '<p style="margin:4px 0 0 0;font-size:12px;color:var(--muted);">إضافة فردية أو لصق قائمة أسماء دفعة واحدة.</p>' +
+                  '</div>' +
+                  '<button type="button" id="toggle-bulk-students-btn" class="btn btn-outline btn-sm">' + (state.showBulkBox ? 'إغلاق الإضافة الجماعية' : 'إضافة قائمة أسماء دفعة واحدة') + '</button>' +
+                '</div>' +
+                '<div class="row-actions" style="padding-bottom:12px;border-bottom:1px solid var(--border-soft);">' +
+                  '<input type="text" id="admin-new-student-name" class="input" maxlength="100" placeholder="اسم الطالب الرباعي..." style="flex:1;min-width:180px;" />' +
+                  '<button type="button" id="admin-add-student-btn" class="btn btn-primary">+ إضافة طالب</button>' +
+                '</div>' +
+                (state.showBulkBox
+                  ? '<div style="display:flex;flex-direction:column;gap:8px;padding:12px;background:#f8fafc;border:1px solid var(--border);border-radius:10px;">' +
+                      '<label class="label" for="bulk-students-textarea">الصق أسماء الطلاب (كل اسم في سطر مستقل)</label>' +
+                      '<textarea id="bulk-students-textarea" class="textarea" rows="4" placeholder="أحمد محمد علي&#10;فاطمة إبراهيم حسن"></textarea>' +
+                      '<div class="row-actions"><button type="button" id="run-bulk-students-btn" class="btn btn-primary btn-sm">إضافة القائمة</button></div>' +
+                    '</div>'
+                  : '') +
+                ((detailCls.students || []).length === 0
+                  ? '<div style="font-size:13px;color:var(--muted);padding:12px 0;">لا يوجد طلاب مسجلون في هذا الصف بعد.</div>'
+                  : '<div class="table-wrap"><table><thead><tr><th style="width:60px;">م</th><th class="right">اسم الطالب</th><th style="width:150px;">إجراءات</th></tr></thead><tbody>' + studRows + '</tbody></table></div>') +
+              '</div>' +
+            '</div>';
+        }
+
+        container.innerHTML =
+          '<div style="display:flex;flex-direction:column;gap:18px;">' +
+            '<div class="card">' +
+              '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--border-soft);">' +
+                '<h2 style="margin:0;font-size:16px;color:var(--text);">إدارة الصفوف الدراسية</h2>' +
+                '<div class="row-actions">' +
+                  '<input type="text" id="new-class-name" class="input" maxlength="80" placeholder="مثال: الصف الثاني الابتدائي" style="min-width:190px;" />' +
+                  '<select id="new-class-stage" class="select">' +
+                    '<option value="primary">ابتدائي</option>' +
+                    '<option value="middle">متوسط</option>' +
+                  '</select>' +
+                  '<button type="button" id="add-class-btn" class="btn btn-primary">+ إضافة صف</button>' +
+                '</div>' +
+              '</div>' +
+              '<div style="margin-top:4px;">' + classesRowsHtml + '</div>' +
+            '</div>' +
+            detailPanelHtml +
+          '</div>';
+
+        function renderDetailSwitcher(clsObj) {
+          return '<div class="card" style="padding:12px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">' +
+            '<div style="font-size:14px;font-weight:700;">تفاصيل: <span style="color:var(--navy);">' + esc(clsObj.name) + '</span></div>' +
+            '<div class="row-actions">' +
+              '<button type="button" id="detail-switch-subjects" class="btn ' + (state.detailSection === 'subjects' ? 'btn-primary' : 'btn-outline') + ' btn-sm">المواد والدرجات</button>' +
+              '<button type="button" id="detail-switch-students" class="btn ' + (state.detailSection === 'students' ? 'btn-primary' : 'btn-outline') + ' btn-sm">الطلاب</button>' +
+              '<button type="button" id="detail-hide-btn" class="btn btn-outline btn-sm">إخفاء التفاصيل</button>' +
+            '</div>' +
+          '</div>';
+        }
+
+        // Bind class management actions
+        document.getElementById('add-class-btn').onclick = function () {
+          var name = (document.getElementById('new-class-name').value || '').trim().slice(0, 80);
+          var stage = document.getElementById('new-class-stage').value === 'middle' ? 'middle' : 'primary';
+          if (!name) { showToast('اكتب اسم الصف أولاً.'); return; }
+          if ((state.data.classes || []).some(function (c) { return c.name.trim() === name; })) {
+            showToast('يوجد صف بهذا الاسم بالفعل.');
+            return;
+          }
+          var newCid = makeId('c');
+          var maxOrder = (state.data.classes || []).reduce(function (m, c) { return Math.max(m, Number(c.order) || 0); }, 0);
+          state.data.classes.push({
+            id: newCid,
+            name: name,
+            stage: stage,
+            order: maxOrder + 1,
+            subjects: [],
+            students: [],
+            scores: []
+          });
+          state.selectedClassId = newCid;
+          state.selectedStudentId = '';
+          state.expandedClassId = newCid;
+          state.detailSection = null;
+          persistState();
+          showToast('تمت إضافة "' + name + '". اختر المواد أو الطلاب لعرض تفاصيله.');
+          renderAll();
+        };
+
+        container.querySelectorAll('[data-select-class]').forEach(function (btn) {
+          btn.onclick = function () {
+            var cid = btn.getAttribute('data-select-class');
+            if (state.expandedClassId === cid && state.detailSection === null) {
+              state.expandedClassId = null;
+            } else {
+              state.selectedClassId = cid;
+              state.expandedClassId = cid;
+              state.detailSection = null;
+            }
+            renderAll();
+          };
+        });
+
+        container.querySelectorAll('[data-open-section]').forEach(function (btn) {
+          btn.onclick = function () {
+            var cid = btn.getAttribute('data-cid');
+            var sec = btn.getAttribute('data-open-section');
+            state.selectedClassId = cid;
+            state.expandedClassId = cid;
+            state.detailSection = sec === 'students' ? 'students' : 'subjects';
+            state.editingSubjId = null;
+            state.editingAdminStudentId = null;
+            renderAll();
+          };
+        });
+
+        container.querySelectorAll('[data-edit-class]').forEach(function (btn) {
+          btn.onclick = function () {
+            state.editingClassId = btn.getAttribute('data-edit-class');
+            renderClassesTab();
+          };
+        });
+
+        container.querySelectorAll('[data-delete-class]').forEach(function (btn) {
+          btn.onclick = function () {
+            var cid = btn.getAttribute('data-delete-class');
+            var target = getClassById(cid);
+            if (!target) return;
+            state.data.classes = state.data.classes.filter(function (c) { return c.id !== cid; });
+            if (state.expandedClassId === cid) {
+              state.expandedClassId = null;
+              state.detailSection = null;
+            }
+            if (state.selectedClassId === cid) {
+              state.selectedClassId = state.data.classes[0] ? state.data.classes[0].id : '';
+              state.selectedStudentId = '';
+            }
+            persistState();
+            showToast('تم حذف الصف: ' + target.name);
+            renderAll();
+          };
+        });
+
+        var saveClassEditBtn = document.getElementById('save-class-edit-btn');
+        if (saveClassEditBtn) {
+          saveClassEditBtn.onclick = function () {
+            var target = getClassById(state.editingClassId);
+            if (!target) return;
+            var newName = (document.getElementById('edit-class-name-input').value || '').trim().slice(0, 80);
+            var newStage = document.getElementById('edit-class-stage-select').value === 'middle' ? 'middle' : 'primary';
+            if (!newName) { showToast('اسم الصف مطلوب.'); return; }
+            target.name = newName;
+            target.stage = newStage;
+            state.editingClassId = null;
+            persistState();
+            showToast('تم تحديث بيانات الصف.');
+            renderAll();
+          };
+        }
+        var cancelClassEditBtn = document.getElementById('cancel-class-edit-btn');
+        if (cancelClassEditBtn) {
+          cancelClassEditBtn.onclick = function () { state.editingClassId = null; renderClassesTab(); };
+        }
+
+        // Chooser / Switcher handlers
+        var chSubj = document.getElementById('chooser-subjects-btn');
+        if (chSubj) chSubj.onclick = function () { state.detailSection = 'subjects'; renderClassesTab(); };
+        var chStud = document.getElementById('chooser-students-btn');
+        if (chStud) chStud.onclick = function () { state.detailSection = 'students'; renderClassesTab(); };
+        var chHide = document.getElementById('chooser-hide-btn');
+        if (chHide) chHide.onclick = function () { state.expandedClassId = null; renderClassesTab(); };
+
+        var swSubj = document.getElementById('detail-switch-subjects');
+        if (swSubj) swSubj.onclick = function () { state.detailSection = 'subjects'; renderClassesTab(); };
+        var swStud = document.getElementById('detail-switch-students');
+        if (swStud) swStud.onclick = function () { state.detailSection = 'students'; renderClassesTab(); };
+        var hideDet = document.getElementById('detail-hide-btn');
+        if (hideDet) hideDet.onclick = function () { state.expandedClassId = null; state.detailSection = null; renderClassesTab(); };
+
+        // Subjects CRUD inside detailCls
+        var addSubjBtn = document.getElementById('add-subj-btn');
+        if (addSubjBtn && detailCls) {
+          addSubjBtn.onclick = function () {
+            var sName = (document.getElementById('new-subj-name').value || '').trim().slice(0, 80);
+            var m1 = Number(document.getElementById('new-subj-max1').value);
+            var m2 = Number(document.getElementById('new-subj-max2').value);
+            if (!sName || !isFinite(m1) || m1 <= 0 || m1 > 1000 || !isFinite(m2) || m2 <= 0 || m2 > 1000) {
+              showToast('أدخل اسم المادة والدرجات الكاملة بين 1 و 1000.');
+              return;
+            }
+            if ((detailCls.subjects || []).some(function (s) { return s.name.trim() === sName; })) {
+              showToast('هذه المادة مضافة بالفعل لهذا الصف.');
+              return;
+            }
+            var maxOrder = (detailCls.subjects || []).reduce(function (m, s) { return Math.max(m, Number(s.order) || 0); }, 0);
+            detailCls.subjects.push({ id: makeId('s'), name: sName, maxFirst: m1, maxLast: m2, order: maxOrder + 1 });
+            persistState();
+            showToast('تمت إضافة المادة: ' + sName);
+            renderAll();
+          };
+        }
+
+        container.querySelectorAll('[data-edit-subj]').forEach(function (btn) {
+          btn.onclick = function () { state.editingSubjId = btn.getAttribute('data-edit-subj'); renderClassesTab(); };
+        });
+        container.querySelectorAll('[data-del-subj]').forEach(function (btn) {
+          btn.onclick = function () {
+            if (!detailCls) return;
+            var sid = btn.getAttribute('data-del-subj');
+            detailCls.subjects = (detailCls.subjects || []).filter(function (s) { return s.id !== sid; });
+            (detailCls.scores || []).forEach(function (sc) {
+              if (sc && sc.values && Object.prototype.hasOwnProperty.call(sc.values, sid)) {
+                delete sc.values[sid];
+              }
+            });
+            persistState();
+            showToast('تم حذف المادة.');
+            renderAll();
+          };
+        });
+        var saveSubjEditBtn = document.getElementById('save-subj-edit-btn');
+        if (saveSubjEditBtn && detailCls) {
+          saveSubjEditBtn.onclick = function () {
+            var sName = (document.getElementById('edit-subj-name').value || '').trim().slice(0, 80);
+            var m1 = Number(document.getElementById('edit-subj-max1').value);
+            var m2 = Number(document.getElementById('edit-subj-max2').value);
+            if (!sName || !isFinite(m1) || m1 <= 0 || m1 > 1000 || !isFinite(m2) || m2 <= 0 || m2 > 1000) {
+              showToast('تأكد من اسم المادة والدرجات الكاملة.');
+              return;
+            }
+            var target = (detailCls.subjects || []).find(function (s) { return s.id === state.editingSubjId; });
+            if (target) {
+              target.name = sName;
+              target.maxFirst = m1;
+              target.maxLast = m2;
+            }
+            state.editingSubjId = null;
+            persistState();
+            showToast('تم تحديث المادة.');
+            renderAll();
+          };
+        }
+        var cancelSubjEditBtn = document.getElementById('cancel-subj-edit-btn');
+        if (cancelSubjEditBtn) {
+          cancelSubjEditBtn.onclick = function () { state.editingSubjId = null; renderClassesTab(); };
+        }
+
+        // Students CRUD inside detailCls
+        var adminAddStBtn = document.getElementById('admin-add-student-btn');
+        if (adminAddStBtn && detailCls) {
+          adminAddStBtn.onclick = function () {
+            var name = (document.getElementById('admin-new-student-name').value || '').trim().slice(0, 100);
+            if (!name) { showToast('اكتب اسم الطالب.'); return; }
+            if ((detailCls.students || []).some(function (s) { return s.name.trim() === name; })) {
+              showToast('هذا الطالب موجود بالفعل في الصف.');
+              return;
+            }
+            var maxOrder = (detailCls.students || []).reduce(function (m, s) { return Math.max(m, Number(s.order) || 0); }, 0);
+            detailCls.students.push({ id: makeId('st'), name: name, order: maxOrder + 1 });
+            persistState();
+            showToast('تمت إضافة الطالب: ' + name);
+            renderAll();
+          };
+        }
+
+        var toggleBulkBtn = document.getElementById('toggle-bulk-students-btn');
+        if (toggleBulkBtn) {
+          toggleBulkBtn.onclick = function () { state.showBulkBox = !state.showBulkBox; renderClassesTab(); };
+        }
+        var runBulkBtn = document.getElementById('run-bulk-students-btn');
+        if (runBulkBtn && detailCls) {
+          runBulkBtn.onclick = function () {
+            var raw = document.getElementById('bulk-students-textarea').value || '';
+            var lines = raw.split(/\\r?\\n/).map(function (l) { return l.trim().slice(0, 100); }).filter(Boolean);
+            if (lines.length === 0) { showToast('أدخل اسماً واحداً على الأقل.'); return; }
+            var existing = {};
+            (detailCls.students || []).forEach(function (s) { existing[s.name.trim()] = true; });
+            var maxOrder = (detailCls.students || []).reduce(function (m, s) { return Math.max(m, Number(s.order) || 0); }, 0);
+            var added = 0;
+            lines.forEach(function (line) {
+              if (!existing[line]) {
+                existing[line] = true;
+                maxOrder += 1;
+                detailCls.students.push({ id: makeId('st'), name: line, order: maxOrder });
+                added += 1;
+              }
+            });
+            state.showBulkBox = false;
+            if (added > 0) {
+              persistState();
+              showToast('تمت إضافة ' + added + ' طالب بنجاح.');
+            } else {
+              showToast('جميع الأسماء المدخلة مسجلة بالفعل.');
+            }
+            renderAll();
+          };
+        }
+
+        container.querySelectorAll('[data-edit-admin-st]').forEach(function (btn) {
+          btn.onclick = function () { state.editingAdminStudentId = btn.getAttribute('data-edit-admin-st'); renderClassesTab(); };
+        });
+        container.querySelectorAll('[data-del-admin-st]').forEach(function (btn) {
+          btn.onclick = function () {
+            if (!detailCls) return;
+            var stId = btn.getAttribute('data-del-admin-st');
+            detailCls.students = (detailCls.students || []).filter(function (s) { return s.id !== stId; });
+            detailCls.scores = (detailCls.scores || []).filter(function (sc) { return sc.studentId !== stId; });
+            if (state.selectedStudentId === stId) state.selectedStudentId = '';
+            persistState();
+            showToast('تم حذف الطالب ودرجاته.');
+            renderAll();
+          };
+        });
+        var saveAdminStBtn = document.getElementById('save-admin-student-btn');
+        if (saveAdminStBtn && detailCls) {
+          saveAdminStBtn.onclick = function () {
+            var newName = (document.getElementById('edit-admin-student-name').value || '').trim().slice(0, 100);
+            if (!newName) { showToast('اسم الطالب مطلوب.'); return; }
+            var st = (detailCls.students || []).find(function (s) { return s.id === state.editingAdminStudentId; });
+            if (st) st.name = newName;
+            state.editingAdminStudentId = null;
+            persistState();
+            showToast('تم تحديث اسم الطالب.');
+            renderAll();
+          };
+        }
+        var cancelAdminStBtn = document.getElementById('cancel-admin-student-btn');
+        if (cancelAdminStBtn) {
+          cancelAdminStBtn.onclick = function () { state.editingAdminStudentId = null; renderClassesTab(); };
+        }
+      }
+
       function renderSyncTab() {
         var container = document.getElementById('tab-sync');
-        var cls = getActiveClass();
         var totalStudents = (state.data.classes || []).reduce(function (n, c) { return n + (c.students || []).length; }, 0);
         var totalScores = (state.data.classes || []).reduce(function (n, c) { return n + (c.scores || []).length; }, 0);
-
-        var subjectsListHtml = !cls ? '' : (cls.subjects || []).slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); }).map(function (s) {
-          return '<tr>' +
-            '<td class="right" style="font-weight:700;">' + esc(s.name) + '</td>' +
-            '<td class="num">' + s.maxFirst + '</td>' +
-            '<td class="num">' + s.maxLast + '</td>' +
-          '</tr>';
-        }).join('');
+        var s = state.data.settings || {};
 
         container.innerHTML =
           '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;">' +
@@ -1211,31 +2141,21 @@ export function buildOfflineDesktopHtml(
               '</div>' +
             '</div>' +
 
-            '<div class="card" style="display:flex;flex-direction:column;gap:14px;">' +
-              '<h3 style="margin:0;color:var(--navy);font-size:16px;">2. إضافة صف أو مادة (اختياري)</h3>' +
+            '<div class="card" style="display:flex;flex-direction:column;gap:12px;">' +
+              '<h3 style="margin:0;color:var(--navy);font-size:16px;">2. بيانات المدرسة والعام الدراسي</h3>' +
               '<div class="field-group">' +
-                '<label class="label">إضافة صف جديد</label>' +
-                '<div class="row-actions">' +
-                  '<input type="text" id="new-class-name" class="input" maxlength="80" placeholder="اسم الصف..." style="flex:1;min-width:140px;" />' +
-                  '<select id="new-class-stage" class="select">' +
-                    '<option value="primary">ابتدائي</option>' +
-                    '<option value="middle">متوسط</option>' +
-                  '</select>' +
-                  '<button type="button" id="add-class-btn" class="btn btn-primary btn-sm">إضافة صف</button>' +
-                '</div>' +
+                '<label class="label" for="sync-school-name">اسم المدرسة الابتدائية</label>' +
+                '<input type="text" id="sync-school-name" class="input" maxlength="100" value="' + esc(s.schoolName || '') + '" />' +
               '</div>' +
-              (cls ? (
-                '<div class="field-group" style="border-top:1px solid var(--border);padding-top:12px;">' +
-                  '<label class="label">إضافة مادة لصف: ' + esc(cls.name) + '</label>' +
-                  '<div class="row-actions">' +
-                    '<input type="text" id="new-subj-name" class="input" maxlength="80" placeholder="اسم المادة..." style="flex:1;min-width:130px;" />' +
-                    '<input type="number" id="new-subj-max1" class="input num" value="50" min="1" max="1000" title="الدرجة الكاملة للفترة الأولى" style="width:76px;" />' +
-                    '<input type="number" id="new-subj-max2" class="input num" value="50" min="1" max="1000" title="الدرجة الكاملة للفترة الأخيرة" style="width:76px;" />' +
-                    '<button type="button" id="add-subj-btn" class="btn btn-primary btn-sm">إضافة مادة</button>' +
-                  '</div>' +
-                  '<div class="table-wrap" style="margin-top:8px;"><table><thead><tr><th class="right">المادة</th><th>كاملة أولى</th><th>كاملة أخيرة</th></tr></thead><tbody>' + subjectsListHtml + '</tbody></table></div>' +
-                '</div>'
-              ) : '') +
+              '<div class="field-group">' +
+                '<label class="label" for="sync-middle-name">اسم المدرسة المتوسطة</label>' +
+                '<input type="text" id="sync-middle-name" class="input" maxlength="100" value="' + esc(s.middleSchoolName || '') + '" />' +
+              '</div>' +
+              '<div class="field-group">' +
+                '<label class="label" for="sync-academic-year">العام الدراسي</label>' +
+                '<input type="text" id="sync-academic-year" class="input num" maxlength="30" value="' + esc(s.academicYear || '2026 / 2027') + '" />' +
+              '</div>' +
+              '<button type="button" id="save-offline-settings-btn" class="btn btn-primary">حفظ بيانات المدرسة</button>' +
             '</div>' +
           '</div>';
 
@@ -1252,9 +2172,11 @@ export function buildOfflineDesktopHtml(
                 return;
               }
               delete parsed.staffAccounts;
-              state.data = parsed;
-              state.selectedClassId = parsed.classes[0] ? parsed.classes[0].id : '';
+              state.data = normalizeSchoolData(parsed);
+              state.selectedClassId = state.data.classes[0] ? state.data.classes[0].id : '';
               state.selectedStudentId = '';
+              state.expandedClassId = null;
+              state.detailSection = null;
               persistState();
               showToast('تم تحميل البيانات بنجاح داخل نسخة الكمبيوتر.');
               renderAll();
@@ -1265,45 +2187,21 @@ export function buildOfflineDesktopHtml(
           reader.readAsText(file, 'utf-8');
         };
 
-        document.getElementById('add-class-btn').onclick = function () {
-          var name = (document.getElementById('new-class-name').value || '').trim().slice(0, 80);
-          var stage = document.getElementById('new-class-stage').value === 'middle' ? 'middle' : 'primary';
-          if (!name) { showToast('اكتب اسم الصف أولاً.'); return; }
-          var newCid = makeId('c');
-          var maxOrder = (state.data.classes || []).reduce(function (m, c) { return Math.max(m, Number(c.order) || 0); }, 0);
-          state.data.classes.push({
-            id: newCid,
-            name: name,
-            stage: stage,
-            order: maxOrder + 1,
-            subjects: [],
-            students: [],
-            scores: []
-          });
-          state.selectedClassId = newCid;
-          state.selectedStudentId = '';
+        document.getElementById('save-offline-settings-btn').onclick = function () {
+          var scName = (document.getElementById('sync-school-name').value || '').trim().slice(0, 100);
+          var midName = (document.getElementById('sync-middle-name').value || '').trim().slice(0, 100);
+          var year = (document.getElementById('sync-academic-year').value || '').trim().slice(0, 30);
+          if (!scName || !year) {
+            showToast('اسم المدرسة والعام الدراسي مطلوبان.');
+            return;
+          }
+          state.data.settings.schoolName = scName;
+          if (midName) state.data.settings.middleSchoolName = midName;
+          state.data.settings.academicYear = year;
           persistState();
-          showToast('تمت إضافة الصف: ' + name);
+          showToast('تم حفظ بيانات المدرسة.');
           renderAll();
         };
-
-        var addSubjBtn = document.getElementById('add-subj-btn');
-        if (addSubjBtn && cls) {
-          addSubjBtn.onclick = function () {
-            var sName = (document.getElementById('new-subj-name').value || '').trim().slice(0, 80);
-            var m1 = Number(document.getElementById('new-subj-max1').value);
-            var m2 = Number(document.getElementById('new-subj-max2').value);
-            if (!sName || !isFinite(m1) || m1 <= 0 || m1 > 1000 || !isFinite(m2) || m2 <= 0 || m2 > 1000) {
-              showToast('أدخل اسم المادة والدرجات الكاملة بين 1 و 1000.');
-              return;
-            }
-            var maxOrder = (cls.subjects || []).reduce(function (m, s) { return Math.max(m, Number(s.order) || 0); }, 0);
-            cls.subjects.push({ id: makeId('s'), name: sName, maxFirst: m1, maxLast: m2, order: maxOrder + 1 });
-            persistState();
-            showToast('تمت إضافة المادة: ' + sName);
-            renderAll();
-          };
-        }
       }
 
       function buildCertificatePageHtml(item, cls, header, termLabel) {
@@ -1522,19 +2420,31 @@ export function buildOfflineDesktopHtml(
       }
 
       function renderAll() {
-        renderHeader();
+        if (state.gateOpen || !state.operator) {
+          if (appRoot) appRoot.style.display = 'none';
+          if (gateRoot) gateRoot.style.display = 'flex';
+          renderOperatorGate();
+          return;
+        }
+        if (gateRoot) gateRoot.style.display = 'none';
+        if (appRoot) appRoot.style.display = 'flex';
+
+        renderShellChrome();
         document.getElementById('tab-scores').style.display = state.tab === 'scores' ? 'block' : 'none';
         document.getElementById('tab-results').style.display = state.tab === 'results' ? 'block' : 'none';
+        document.getElementById('tab-classes').style.display = state.tab === 'classes' ? 'block' : 'none';
         document.getElementById('tab-sync').style.display = state.tab === 'sync' ? 'block' : 'none';
 
         if (state.tab === 'scores') renderScoresTab();
         else if (state.tab === 'results') renderResultsTab();
+        else if (state.tab === 'classes') renderClassesTab();
         else renderSyncTab();
       }
 
-      document.querySelectorAll('.tab-btn').forEach(function (btn) {
+      document.querySelectorAll('[data-tab]').forEach(function (btn) {
         btn.onclick = function () {
           state.tab = btn.getAttribute('data-tab') || 'scores';
+          state.mobileMenuOpen = false;
           renderAll();
         };
       });
@@ -1553,11 +2463,19 @@ export function buildOfflineDesktopHtml(
         renderAll();
       };
 
+      document.getElementById('mobile-menu-toggle').onclick = function () {
+        state.mobileMenuOpen = !state.mobileMenuOpen;
+        renderShellChrome();
+      };
+
       document.getElementById('quick-export-sync-btn').onclick = exportSyncJson;
+      document.getElementById('header-switch-user-btn').onclick = function () {
+        state.gateOpen = true;
+        renderAll();
+      };
 
       renderAll();
       if (jsWarn) jsWarn.style.display = 'none';
-      if (appRoot) appRoot.style.display = 'block';
       } catch (fatalErr) {
         showFatalError(fatalErr && fatalErr.message ? fatalErr.message : String(fatalErr));
       }
@@ -1577,8 +2495,9 @@ export function createOfflineDesktopDownload(
   payload: SchoolBackupPayload,
   logoDataUrl = '',
   filename?: string,
+  operator?: OfflineOperatorInfo,
 ): OfflineDownloadHandle {
-  const html = buildOfflineDesktopHtml(payload, logoDataUrl);
+  const html = buildOfflineDesktopHtml(payload, logoDataUrl, operator);
   const dateStamp = new Date().toISOString().slice(0, 10);
   const finalName = filename || `haram_school_offline_pc_${dateStamp}.html`;
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
@@ -1598,8 +2517,9 @@ export function downloadOfflineDesktopHtml(
   payload: SchoolBackupPayload,
   logoDataUrl = '',
   filename?: string,
+  operator?: OfflineOperatorInfo,
 ): OfflineDownloadHandle {
-  const handle = createOfflineDesktopDownload(payload, logoDataUrl, filename);
+  const handle = createOfflineDesktopDownload(payload, logoDataUrl, filename, operator);
   const a = document.createElement('a');
   a.href = handle.url;
   a.download = handle.filename;

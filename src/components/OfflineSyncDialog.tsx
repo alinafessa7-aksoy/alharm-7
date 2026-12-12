@@ -73,7 +73,17 @@ export function OfflineSyncDialog({
           ? buildOfflineDesktopSnapshot(settings, classes)
           : Promise.resolve(buildStarterOfflinePayload(settings)),
       ]);
-      const handle = downloadOfflineDesktopHtml(snapshot, logoDataUrl);
+      const roleLabel =
+        staff.role === 'admin'
+          ? 'المدير والمشرف'
+          : staff.role === 'deputy'
+            ? 'وكيل المدرسة'
+            : 'مرشد صف معتمد';
+      const handle = downloadOfflineDesktopHtml(snapshot, logoDataUrl, undefined, {
+        displayName: staff.displayName,
+        username: staff.email || staff.username,
+        roleLabel,
+      });
       setReadyDownload(handle);
       onToast(
         'success',
