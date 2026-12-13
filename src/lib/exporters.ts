@@ -258,7 +258,7 @@ export function exportBackupJson(payload: SchoolBackupPayload): void {
 }
 
 export function validateBackupPayload(raw: unknown): { valid: true; data: SchoolBackupPayload } | { valid: false; error: string } {
-  if (!raw || typeof raw !== 'object') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { valid: false, error: 'صيغة ملف النسخة الاحتياطية غير صالحة.' };
   }
   const obj = raw as Record<string, unknown>;
@@ -268,6 +268,8 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: School
   const settings = obj.settings as Record<string, unknown> | undefined;
   if (
     !settings ||
+    typeof settings !== 'object' ||
+    Array.isArray(settings) ||
     typeof settings.schoolName !== 'string' ||
     typeof settings.academicYear !== 'string' ||
     !PATTERNS.ACADEMIC_YEAR.test(settings.academicYear) ||
@@ -277,21 +279,37 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: School
     return { valid: false, error: 'بيانات إعدادات المدرسة داخل الملف غير مكتملة أو غير صالحة.' };
   }
 
+  const optionalSettingChecks: Array<[unknown, number]> = [
+    [settings.ministryLine, MAX_LENGTHS.MINISTRY_LINE],
+    [settings.localityLine, MAX_LENGTHS.LOCALITY_LINE],
+    [settings.officeLine, MAX_LENGTHS.OFFICE_LINE],
+    [settings.middleSchoolName, MAX_LENGTHS.SCHOOL_NAME],
+    [settings.middleOfficeLine, MAX_LENGTHS.OFFICE_LINE],
+  ];
+  for (const [val, maxLen] of optionalSettingChecks) {
+    if (val !== undefined && (typeof val !== 'string' || val.length > maxLen)) {
+      return { valid: false, error: 'أحد حقول ترويسة المدرسة داخل الملف غير صالح.' };
+    }
+  }
+
   if (!Array.isArray(obj.classes)) {
     return { valid: false, error: 'قائمة الصفوف مفقودة من الملف.' };
   }
 
   for (const cls of obj.classes) {
-    if (!cls || typeof cls !== 'object') {
+    if (!cls || typeof cls !== 'object' || Array.isArray(cls)) {
       return { valid: false, error: 'يوجد سجل صف تالف في الملف.' };
     }
     const c = cls as Record<string, unknown>;
     if (
       typeof c.id !== 'string' ||
       !PATTERNS.ID.test(c.id) ||
+      c.id.length > MAX_LENGTHS.ID ||
       typeof c.name !== 'string' ||
       c.name.trim().length === 0 ||
       c.name.length > MAX_LENGTHS.CLASS_NAME ||
+      (c.stage !== undefined && c.stage !== 'primary' && c.stage !== 'middle') ||
+      (c.order !== undefined && (typeof c.order !== 'number' || !Number.isFinite(c.order) || c.order < 0 || c.order > 10000)) ||
       !Array.isArray(c.subjects) ||
       !Array.isArray(c.students) ||
       !Array.isArray(c.scores)
@@ -300,34 +318,83 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: School
     }
 
     for (const subj of c.subjects) {
+      if (!subj || typeof subj !== 'object' || Array.isArray(subj)) {
+        return { valid: false, error: `توجد مادة تالفة في صف ${c.name}.` };
+      }
       const s = subj as Record<string, unknown>;
       if (
         typeof s.id !== 'string' ||
         !PATTERNS.ID.test(s.id) ||
+        s.id.length > MAX_LENGTHS.ID ||
         typeof s.name !== 'string' ||
         s.name.trim().length === 0 ||
         s.name.length > MAX_LENGTHS.SUBJECT_NAME ||
         typeof s.maxFirst !== 'number' ||
+        !Number.isFinite(s.maxFirst) ||
         s.maxFirst <= 0 ||
         s.maxFirst > 1000 ||
         typeof s.maxLast !== 'number' ||
+        !Number.isFinite(s.maxLast) ||
         s.maxLast <= 0 ||
-        s.maxLast > 1000
+        s.maxLast > 1000 ||
+        (s.order !== undefined && (typeof s.order !== 'number' || !Number.isFinite(s.order) || s.order < 0 || s.order > 10000))
       ) {
         return { valid: false, error: `توجد مادة غير صالحة في صف ${c.name}.` };
       }
     }
 
     for (const st of c.students) {
+      if (!st || typeof st !== 'object' || Array.isArray(st)) {
+        return { valid: false, error: `يوجد سجل طالب تالف في صف ${c.name}.` };
+      }
       const student = st as Record<string, unknown>;
       if (
         typeof student.id !== 'string' ||
         !PATTERNS.ID.test(student.id) ||
+        student.id.length > MAX_LENGTHS.ID ||
         typeof student.name !== 'string' ||
         student.name.trim().length === 0 ||
-        student.name.length > MAX_LENGTHS.STUDENT_NAME
+        student.name.length > MAX_LENGTHS.STUDENT_NAME ||
+        (student.order !== undefined &&
+          (typeof student.order !== 'number' || !Number.isFinite(student.order) || student.order < 0 || student.order > 10000))
       ) {
         return { valid: false, error: `يوجد اسم طالب غير صالح في صف ${c.name}.` };
+      }
+    }
+
+    for (const score of c.scores) {
+      if (!score || typeof score !== 'object' || Array.isArray(score)) {
+        return { valid: false, error: `يوجد سجل درجات غير صالح في صف ${c.name}.` };
+      }
+      const sc = score as Record<string, unknown>;
+      if (
+        typeof sc.studentId !== 'string' ||
+        !PATTERNS.ID.test(sc.studentId) ||
+        sc.studentId.length > MAX_LENGTHS.ID ||
+        (sc.term !== 'first' && sc.term !== 'last') ||
+        !sc.values ||
+        typeof sc.values !== 'object' ||
+        Array.isArray(sc.values) ||
+        (sc.notes !== undefined && (typeof sc.notes !== 'string' || sc.notes.length > MAX_LENGTHS.NOTES))
+      ) {
+        return { valid: false, error: `يوجد سجل درجات غير صالح في صف ${c.name}.` };
+      }
+
+      const entries = Object.entries(sc.values as Record<string, unknown>);
+      if (entries.length > MAX_LENGTHS.SCORE_VALUES) {
+        return { valid: false, error: `عدد الدرجات في أحد السجلات يتجاوز الحد المسموح في صف ${c.name}.` };
+      }
+      for (const [subjId, val] of entries) {
+        if (
+          !PATTERNS.ID.test(subjId) ||
+          subjId.length > MAX_LENGTHS.ID ||
+          typeof val !== 'number' ||
+          !Number.isFinite(val) ||
+          val < 0 ||
+          val > 1000
+        ) {
+          return { valid: false, error: `توجد درجة غير صالحة في صف ${c.name}.` };
+        }
       }
     }
   }
@@ -337,20 +404,26 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: School
       return { valid: false, error: 'قائمة حسابات الوكلاء والمرشدين غير صالحة.' };
     }
     for (const acc of obj.staffAccounts) {
+      if (!acc || typeof acc !== 'object' || Array.isArray(acc)) {
+        return { valid: false, error: 'يوجد سجل وكيل أو مرشد غير صالح في الملف.' };
+      }
       const item = acc as Record<string, unknown>;
       if (
         typeof item.id !== 'string' ||
         !PATTERNS.ID.test(item.id) ||
+        item.id.length > MAX_LENGTHS.ID ||
         typeof item.username !== 'string' ||
         item.username.trim().length === 0 ||
         item.username.length > MAX_LENGTHS.USERNAME ||
         typeof item.displayName !== 'string' ||
         item.displayName.trim().length === 0 ||
+        item.displayName.length > MAX_LENGTHS.DISPLAY_NAME ||
         (item.role !== 'deputy' && item.role !== 'guide') ||
         typeof item.currentCredHash !== 'string' ||
         !PATTERNS.SHA256.test(item.currentCredHash) ||
         !Array.isArray(item.assignedClassIds) ||
-        item.assignedClassIds.length > MAX_LENGTHS.ASSIGNED_CLASSES
+        item.assignedClassIds.length > MAX_LENGTHS.ASSIGNED_CLASSES ||
+        !item.assignedClassIds.every((cid) => typeof cid === 'string' && PATTERNS.ID.test(cid) && cid.length <= MAX_LENGTHS.ID)
       ) {
         return { valid: false, error: 'يوجد سجل وكيل أو مرشد غير صالح في الملف.' };
       }

@@ -64,6 +64,16 @@ import { GoogleSignInButton } from './GoogleSignInButton';
 
 type WorkspaceTab = 'drive' | 'classroom';
 
+function safeExternalUrl(url?: string): string | null {
+  if (!url || typeof url !== 'string') return null;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
 function formatFileSize(bytesStr?: string): string {
   const bytes = Number(bytesStr || 0);
   if (!Number.isFinite(bytes) || bytes <= 0) return '';
@@ -754,17 +764,20 @@ export function GoogleWorkspaceDialog({
                                 <span className="text-xs font-bold text-slate-900 truncate" dir="auto">
                                   {file.name}
                                 </span>
-                                {file.webViewLink && (
-                                  <a
-                                    href={file.webViewLink}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-[#173f7b] hover:underline inline-flex items-center gap-0.5 text-[11px]"
-                                  >
-                                    <ExternalLink className="w-3 h-3" />
-                                    <span>فتح</span>
-                                  </a>
-                                )}
+                                {(() => {
+                                  const safeLink = safeExternalUrl(file.webViewLink);
+                                  return safeLink ? (
+                                    <a
+                                      href={safeLink}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-[#173f7b] hover:underline inline-flex items-center gap-0.5 text-[11px]"
+                                    >
+                                      <ExternalLink className="w-3 h-3" />
+                                      <span>فتح</span>
+                                    </a>
+                                  ) : null;
+                                })()}
                               </div>
                               <div className="text-[11px] text-slate-500 mt-0.5 font-mono-num">
                                 آخر تعديل: {formatDate(file.modifiedTime)}
@@ -851,17 +864,20 @@ export function GoogleWorkspaceDialog({
                         ))}
                       </select>
                     )}
-                    {selectedCourse?.alternateLink && (
-                      <a
-                        href={selectedCourse.alternateLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#173f7b] hover:underline"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        <span>فتح الصف في Google Classroom</span>
-                      </a>
-                    )}
+                    {(() => {
+                      const safeCourseLink = safeExternalUrl(selectedCourse?.alternateLink);
+                      return safeCourseLink ? (
+                        <a
+                          href={safeCourseLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#173f7b] hover:underline"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>فتح الصف في Google Classroom</span>
+                        </a>
+                      ) : null;
+                    })()}
                   </div>
 
                   {/* Create Classroom Course */}

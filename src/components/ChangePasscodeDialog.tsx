@@ -102,7 +102,7 @@ export function ChangePasscodeDialog({
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <p className="text-xs text-slate-600 leading-relaxed">
-            يمكنك استبدال كلمة السر الافتراضية (<span className="font-mono-num font-semibold">1234</span>) أو الحالية بكلمة سر خاصة بك لا يقل طولها عن 4 رموز.
+            يمكنك استبدال كلمة السر الحالية بكلمة سر خاصة بك لا يقل طولها عن 4 رموز.
           </p>
 
           {error && (
@@ -123,7 +123,7 @@ export function ChangePasscodeDialog({
                 maxLength={64}
                 value={currentPasscode}
                 onChange={(e) => setCurrentPasscode(e.target.value)}
-                placeholder="أدخل كلمة السر الحالية (مثلاً 1234)"
+                placeholder="أدخل كلمة السر الحالية"
                 className="w-full pl-9 pr-3 py-2 text-sm font-mono-num border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#173f7b]/25"
               />
               <button

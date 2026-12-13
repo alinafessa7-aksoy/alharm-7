@@ -183,10 +183,22 @@ export async function resolveUserSession(firebaseUser: User): Promise<SessionSta
   };
 }
 
+const STAFF_LOGIN_WINDOW_MS = 60_000;
+const STAFF_LOGIN_MAX_ATTEMPTS = 5;
+const STAFF_LOGIN_LOCKOUT_MS = 30_000;
+let failedStaffLoginTimestamps: number[] = [];
+let staffLoginBlockedUntil = 0;
+
 export async function signInWithStaffCredentials(
   usernameInput: string,
   passcodeInput: string,
 ): Promise<SessionState> {
+  const now = Date.now();
+  if (now < staffLoginBlockedUntil) {
+    const waitSec = Math.max(1, Math.ceil((staffLoginBlockedUntil - now) / 1000));
+    throw new Error(`تم تسجيل عدة محاولات دخول غير صحيحة. يرجى الانتظار ${waitSec} ثانية ثم المحاولة مجدداً.`);
+  }
+
   const cleanUser = cleanText(usernameInput, MAX_LENGTHS.USERNAME);
   if (!cleanUser) {
     throw new Error('يرجى كتابة الاسم المحدد من الإدارة.');
@@ -214,6 +226,15 @@ export async function signInWithStaffCredentials(
   }
 
   if (!authSnap.exists()) {
+    const failNow = Date.now();
+    failedStaffLoginTimestamps = failedStaffLoginTimestamps.filter(
+      (ts) => failNow - ts < STAFF_LOGIN_WINDOW_MS,
+    );
+    failedStaffLoginTimestamps.push(failNow);
+    if (failedStaffLoginTimestamps.length >= STAFF_LOGIN_MAX_ATTEMPTS) {
+      staffLoginBlockedUntil = failNow + STAFF_LOGIN_LOCKOUT_MS;
+      failedStaffLoginTimestamps = [];
+    }
     await signOut(auth).catch(() => {});
     throw new Error('الاسم أو كلمة السر غير صحيحة. تأكد من الاسم كما حدده المدير.');
   }
@@ -223,6 +244,9 @@ export async function signInWithStaffCredentials(
     await signOut(auth).catch(() => {});
     throw new Error('تم إيقاف صلاحية هذا الحساب من قبل المشرف.');
   }
+
+  failedStaffLoginTimestamps = [];
+  staffLoginBlockedUntil = 0;
 
   const sessionRef = doc(db, 'staffSessions', user.uid);
   try {
@@ -770,6 +794,23 @@ export async function saveStudentTermScore(
   staff: StaffMember,
   existingRecord?: ScoreRecord,
 ): Promise<void> {
+  if (!PATTERNS.ID.test(classId) || !PATTERNS.ID.test(studentId)) {
+    throw new Error('معرّف الصف أو الطالب غير صالح.');
+  }
+
+  const cleanValues: Record<string, number> = {};
+  const entries = Object.entries(values || {});
+  if (entries.length > MAX_LENGTHS.SCORE_VALUES) {
+    throw new Error('عدد المواد المدخلة يتجاوز الحد المسموح.');
+  }
+  for (const [subjId, rawVal] of entries) {
+    if (!PATTERNS.ID.test(subjId) || subjId.length > MAX_LENGTHS.ID) continue;
+    if (typeof rawVal !== 'number' || !Number.isFinite(rawVal) || rawVal < 0 || rawVal > 1000) {
+      throw new Error('توجد درجة غير صالحة (يجب أن تكون بين 0 و 1000).');
+    }
+    cleanValues[subjId] = rawVal;
+  }
+
   const scoreId = `${studentId}_${term}`;
   const cleanNotes = cleanText(notes, MAX_LENGTHS.NOTES);
   const actorName = cleanText(staff.displayName || staff.username || staff.email, MAX_LENGTHS.DISPLAY_NAME);
@@ -777,7 +818,7 @@ export async function saveStudentTermScore(
   try {
     if (existingRecord) {
       await updateDoc(doc(db, 'classes', classId, 'scores', scoreId), {
-        values,
+        values: cleanValues,
         notes: cleanNotes,
         updatedByUid: staff.uid,
         updatedByName: actorName,
@@ -787,7 +828,7 @@ export async function saveStudentTermScore(
       await setDoc(doc(db, 'classes', classId, 'scores', scoreId), {
         studentId,
         term,
-        values,
+        values: cleanValues,
         notes: cleanNotes,
         updatedByUid: staff.uid,
         updatedByName: actorName,

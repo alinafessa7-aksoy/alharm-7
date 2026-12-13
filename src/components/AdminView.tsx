@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { exportBackupJson, validateBackupPayload } from '../lib/exporters';
+import { getReadableFirestoreMessage } from '../lib/firebase';
 import { stageDisplayName } from '../lib/grading';
 import {
   addClass,
@@ -172,7 +173,7 @@ export function AdminView({
       onSelectClass(id);
       onToast('success', 'تمت تهيئة الصف الأول الابتدائي والمواد الأساسية بنجاح.');
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'تعذرت التهيئة.');
+      onToast('error', getReadableFirestoreMessage(err, 'تعذرت التهيئة.'));
     } finally {
       setBusy(false);
     }
@@ -197,7 +198,7 @@ export function AdminView({
       setDetailSection(null);
       onToast('success', `تمت إضافة "${clean}". اختر المواد أو الطلاب لعرض تفاصيله.`);
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'تعذرت إضافة الصف.');
+      onToast('error', getReadableFirestoreMessage(err, 'تعذرت إضافة الصف.'));
     } finally {
       setBusy(false);
     }
@@ -216,7 +217,7 @@ export function AdminView({
       setEditingClassId(null);
       onToast('success', 'تم تحديث بيانات الصف.');
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'تعذر التعديل.');
+      onToast('error', getReadableFirestoreMessage(err, 'تعذر التعديل.'));
     } finally {
       setBusy(false);
     }
@@ -258,7 +259,7 @@ export function AdminView({
       setNewSubjName('');
       onToast('success', `تمت إضافة مادة "${clean}".`);
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'تعذرت إضافة المادة.');
+      onToast('error', getReadableFirestoreMessage(err, 'تعذرت إضافة المادة.'));
     } finally {
       setBusy(false);
     }
@@ -295,7 +296,7 @@ export function AdminView({
         setEditingSubjId(null);
         onToast('success', `تم تحديث مادة "${clean}".`);
       } catch (err) {
-        onToast('error', err instanceof Error ? err.message : 'تعذر تحديث المادة.');
+        onToast('error', getReadableFirestoreMessage(err, 'تعذر تحديث المادة.'));
       } finally {
         setBusy(false);
       }
@@ -344,7 +345,7 @@ export function AdminView({
       setNewStudentName('');
       onToast('success', `تمت إضافة الطالب "${clean}".`);
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'تعذرت إضافة الطالب.');
+      onToast('error', getReadableFirestoreMessage(err, 'تعذرت إضافة الطالب.'));
     } finally {
       setBusy(false);
     }
@@ -386,7 +387,7 @@ export function AdminView({
       setShowBulkBox(false);
       onToast('success', `تمت إضافة ${uniqueNew.length} طالب بنجاح.`);
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'حدث خطأ أثناء الإضافة الجماعية.');
+      onToast('error', getReadableFirestoreMessage(err, 'حدث خطأ أثناء الإضافة الجماعية.'));
     } finally {
       setBusy(false);
     }
@@ -406,7 +407,7 @@ export function AdminView({
       setEditingStudentId(null);
       onToast('success', 'تم تحديث اسم الطالب.');
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'تعذر التعديل.');
+      onToast('error', getReadableFirestoreMessage(err, 'تعذر التعديل.'));
     } finally {
       setBusy(false);
     }
@@ -466,7 +467,7 @@ export function AdminView({
       resetAccountForm();
       onToast('success', 'تم حفظ بيانات الدخول والصلاحيات بنجاح.');
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'تعذر حفظ بيانات الحساب.');
+      onToast('error', getReadableFirestoreMessage(err, 'تعذر حفظ بيانات الحساب.'));
     } finally {
       setBusy(false);
     }
@@ -507,7 +508,7 @@ export function AdminView({
       void logAuditEvent(staff, 'تحديث إعدادات المدرسة', settingsDraft.schoolName);
       onToast('success', 'تم حفظ إعدادات المدرسة والعام الدراسي.');
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'تعذر حفظ الإعدادات.');
+      onToast('error', getReadableFirestoreMessage(err, 'تعذر حفظ الإعدادات.'));
     } finally {
       setBusy(false);
     }
@@ -520,7 +521,7 @@ export function AdminView({
       exportBackupJson(payload);
       onToast('success', 'تم تنزيل ملف النسخة الاحتياطية بنجاح.');
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'تعذر إنشاء النسخة الاحتياطية.');
+      onToast('error', getReadableFirestoreMessage(err, 'تعذر إنشاء النسخة الاحتياطية.'));
     } finally {
       setBusy(false);
     }

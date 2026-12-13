@@ -6,6 +6,7 @@ import type {
   SchoolSettings,
   Subject,
   TermKey,
+  TermLock,
 } from '../types/school';
 
 export type PrintTarget =
@@ -14,144 +15,340 @@ export type PrintTarget =
   | { type: 'class' }
   | null;
 
+function formatApprovalDate(termLock?: TermLock | null): string {
+  let dateObj: Date | null = null;
+  if (termLock?.locked && termLock.updatedAt) {
+    const raw = termLock.updatedAt as { toDate?: () => Date; seconds?: number };
+    if (typeof raw.toDate === 'function') {
+      dateObj = raw.toDate();
+    } else if (typeof raw.seconds === 'number') {
+      dateObj = new Date(raw.seconds * 1000);
+    } else if (raw instanceof Date) {
+      dateObj = raw;
+    }
+  }
+  const d = dateObj && !Number.isNaN(dateObj.getTime()) ? dateObj : new Date();
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  return `${day} / ${month} / ${year}م`;
+}
+
 function StudentCertificatePage({
   item,
   schoolClass,
   termLabel,
   settings,
   guideName,
+  approvalDateText,
 }: {
   item: ComputedStudentResult;
   schoolClass: SchoolClass;
   termLabel: string;
   settings: SchoolSettings;
   guideName?: string;
+  approvalDateText: string;
 }) {
   const header = resolveHeaderForClass(settings, schoolClass);
   const totalPass = item.rows.reduce((acc, r) => acc + r.passMark, 0);
 
   return (
-    <div className="print-page max-w-[190mm] mx-auto text-[#111]">
+    <>
+      {/* Page 1: Official Student Result Certificate */}
       <div
-        className="grid items-center gap-4 pb-3 mb-3"
+        className="print-page max-w-[190mm] mx-auto text-[#111] flex flex-col justify-between"
         style={{
-          direction: 'ltr',
-          gridTemplateColumns: '148px 1fr',
-          borderBottom: '4px double #b38b24',
+          border: '2.5px solid #1e293b',
+          padding: '10px 14px',
+          minHeight: '270mm',
+          boxSizing: 'border-box',
+          background: '#ffffff',
         }}
       >
-        <img src="/school-logo.png" alt="شعار المدرسة" className="w-36 h-36 object-contain" />
-        <div className="text-center font-bold leading-relaxed" style={{ direction: 'rtl' }}>
-          <div className="text-sm">بسم الله الرحمن الرحيم</div>
-          <div className="text-xs">{header.ministryLine}</div>
-          <div className="text-xs">{header.localityLine}</div>
-          <div className="text-xs">{header.officeLine}</div>
-          <div className="text-lg text-[#173f7b] mt-0.5">{header.schoolName}</div>
-          <div className="text-sm">نتيجة {termLabel}</div>
-        </div>
-      </div>
-
-      <div className="text-center text-xs font-medium my-2">
-        الصف: {schoolClass.name} &nbsp;|&nbsp; العام الدراسي: {settings.academicYear} &nbsp;|&nbsp;{' '}
-        {termLabel}
-      </div>
-
-      <div
-        className="flex items-center justify-between gap-4 my-4"
-        style={{ direction: 'ltr', minHeight: '108px' }}
-      >
-        <div
-          className="flex flex-col items-center justify-center text-center rounded-full shrink-0"
-          style={{
-            width: '108px',
-            height: '108px',
-            border: '4px double #b38b24',
-            background: 'linear-gradient(145deg,#fffdf6,#f3ead1)',
-            color: '#173f7b',
-          }}
-        >
-          <strong className="text-2xl leading-none font-mono-num">
-            {item.rank !== null ? item.rank : '—'}
-          </strong>
-          <span className="text-[11px] font-bold mt-1">الترتيب</span>
-          <span className="text-sm font-bold text-[#8a6816] font-mono-num mt-0.5">
-            {item.complete ? `${item.ratio.toFixed(1)}%` : '—'}
-          </span>
-          <span className="text-[10px]">النسبة</span>
-        </div>
-
-        <div
-          className="flex-1 text-right font-bold text-lg py-3 px-4"
-          style={{ direction: 'rtl', borderBottom: '2px solid #b38b24' }}
-        >
-          اسم الطالب: {item.student.name}
-        </div>
-      </div>
-
-      <div
-        className="mx-auto my-4 p-1.5 rounded-xl bg-[#fffdf7]"
-        style={{ width: '88%', border: '4px double #b38b24' }}
-      >
-        <table
-          className="w-full border-collapse text-center text-sm"
-          style={{ border: '2px solid #173f7b' }}
-        >
-          <thead>
-            <tr className="bg-[#edf2f8] text-[#173f7b]">
-              <th className="border border-[#c6ad72] py-2 px-3">المادة</th>
-              <th className="border border-[#c6ad72] py-2 px-3">الدرجة الكاملة</th>
-              <th className="border border-[#c6ad72] py-2 px-3">درجة النجاح</th>
-              <th className="border border-[#c6ad72] py-2 px-3">درجة الطالب</th>
-            </tr>
-          </thead>
-          <tbody>
-            {item.rows.map((r) => (
-              <tr key={r.subjectId}>
-                <td className="border border-[#c6ad72] py-2 px-3 font-medium">{r.subjectName}</td>
-                <td className="border border-[#c6ad72] py-2 px-3 font-mono-num">{r.max}</td>
-                <td className="border border-[#c6ad72] py-2 px-3 font-mono-num">{r.passMark}</td>
-                <td className="border border-[#c6ad72] py-2 px-3 font-mono-num font-bold">
-                  {r.score !== null ? r.score : '—'}
-                </td>
-              </tr>
-            ))}
-            <tr className="bg-[#e7edf7] text-[#132f5c] font-bold">
-              <th className="border border-[#c6ad72] py-2 px-3">المجموع</th>
-              <th className="border border-[#c6ad72] py-2 px-3 font-mono-num">{item.max}</th>
-              <th className="border border-[#c6ad72] py-2 px-3 font-mono-num">{totalPass}</th>
-              <th className="border border-[#c6ad72] py-2 px-3 font-mono-num">{item.sum}</th>
-            </tr>
-            <tr className="bg-[#fbf8ef] font-bold text-xs">
-              <td className="border border-[#c6ad72] py-2 px-3">التقدير العام</td>
-              <td className="border border-[#c6ad72] py-2 px-3">{item.gradeLabel}</td>
-              <td className="border border-[#c6ad72] py-2 px-3">النتيجة النهائية</td>
-              <td className="border border-[#c6ad72] py-2 px-3">{item.statusLabel}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div className="grid grid-cols-2 gap-6 mt-6 items-start" style={{ direction: 'ltr' }}>
-        <div className="text-right text-xs" style={{ direction: 'rtl' }}>
-          <div className="font-bold mb-1">ملاحظات مرشد الصف:</div>
-          {item.notes ? (
-            <div className="border border-slate-300 rounded p-2 min-h-[58px] text-xs leading-relaxed">
-              {item.notes}
+        <div>
+          {/* Top Header with Symmetrical Dual School Logos */}
+          <div
+            className="grid items-center gap-3 pb-2.5 mb-2"
+            style={{
+              direction: 'rtl',
+              gridTemplateColumns: '94px 1fr 94px',
+            }}
+          >
+            <div className="flex justify-center">
+              <img src="/school-logo.png" alt="شعار المدرسة" className="w-[90px] h-[90px] object-contain" />
             </div>
-          ) : (
-            <>
-              <div className="h-7 border-b border-dotted border-slate-500" />
-              <div className="h-7 border-b border-dotted border-slate-500" />
-            </>
-          )}
+            <div className="text-center font-bold leading-snug">
+              <div className="text-[13px]">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>
+              <div className="text-[12px] text-[#1e293b] mt-0.5">﴿ وقل رب زدني علماً ﴾</div>
+              <div className="text-[11px] mt-0.5">{header.ministryLine}</div>
+              <div className="text-[11px]">{header.localityLine}</div>
+              <div className="text-[11px]">{header.officeLine}</div>
+              <div className="text-[16px] text-[#0f172a] underline underline-offset-4 mt-1">
+                {header.schoolName}
+              </div>
+              <div className="text-[13px] mt-1">
+                نتيجة {termLabel} — العام الدراسي <span className="font-mono-num">{settings.academicYear}</span>
+              </div>
+            </div>
+            <div className="flex justify-center">
+              <img src="/school-logo.png" alt="شعار المدرسة" className="w-[90px] h-[90px] object-contain" />
+            </div>
+          </div>
+
+          {/* Student Name & Class Row */}
+          <div
+            className="flex flex-wrap items-center justify-between gap-4 px-2 py-1.5 mb-3 text-[13px] font-bold border-y border-slate-300 bg-slate-50/70"
+            style={{ direction: 'rtl' }}
+          >
+            <div>
+              الاسم : <span className="text-[#173f7b] text-[14px] mr-1">{item.student.name}</span>
+            </div>
+            <div>
+              الصف : <span className="text-[#173f7b] mr-1">{schoolClass.name}</span>
+            </div>
+          </div>
+
+          {/* Main 2-Column Body: Grades Table (Right) + Summary & Notes Cards (Left) */}
+          <div
+            className="grid gap-3 items-stretch relative"
+            style={{
+              direction: 'rtl',
+              gridTemplateColumns: '1fr 205px',
+            }}
+          >
+            {/* Right Column: Grades Table + Detached Total Row */}
+            <div className="relative flex flex-col justify-between">
+              {/* Centered Faint School Watermark behind Table */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none select-none absolute inset-0 flex items-center justify-center"
+                style={{ zIndex: 0 }}
+              >
+                <img
+                  src="/school-logo.png"
+                  alt=""
+                  className="w-[230px] h-[230px] object-contain opacity-[0.09]"
+                />
+              </div>
+
+              <div className="relative" style={{ zIndex: 1 }}>
+                <table
+                  className="w-full border-collapse text-center text-[12px]"
+                  style={{ border: '2px solid #0f172a' }}
+                >
+                  <thead>
+                    <tr className="bg-slate-200/90 text-[#0f172a]">
+                      <th className="border border-slate-800 py-1.5 px-2 font-bold">المادة</th>
+                      <th className="border border-slate-800 py-1.5 px-2 font-bold">الدرجة القصوى</th>
+                      <th className="border border-slate-800 py-1.5 px-2 font-bold">درجة النجاح</th>
+                      <th className="border border-slate-800 py-1.5 px-2 font-bold">درجة الطالب</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {item.rows.map((r) => (
+                      <tr key={r.subjectId}>
+                        <td className="border border-slate-800 py-1.5 px-2 font-bold text-right">
+                          {r.subjectName}
+                        </td>
+                        <td className="border border-slate-800 py-1.5 px-2 font-mono-num">
+                          {r.max}
+                        </td>
+                        <td className="border border-slate-800 py-1.5 px-2 font-mono-num">
+                          {r.passMark}
+                        </td>
+                        <td className="border border-slate-800 py-1.5 px-2 font-mono-num font-bold">
+                          {r.score !== null ? r.score : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {/* Detached Total Bar directly below Grades Table */}
+                <table
+                  className="w-full border-collapse text-center text-[12px] mt-2.5"
+                  style={{ border: '2px solid #0f172a' }}
+                >
+                  <tbody>
+                    <tr className="font-bold">
+                      <th className="border border-slate-800 py-1.5 px-2 bg-slate-200/90 text-[#0f172a] w-[38%]">
+                        المجموع
+                      </th>
+                      <td className="border border-slate-800 py-1.5 px-2 font-mono-num w-[20%]">
+                        {item.max}
+                      </td>
+                      <td className="border border-slate-800 py-1.5 px-2 font-mono-num w-[20%]">
+                        {totalPass}
+                      </td>
+                      <td className="border border-slate-800 py-1.5 px-2 font-mono-num w-[22%]">
+                        {item.sum}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Left Column: Summary Metrics Box + Notes Box */}
+            <div className="flex flex-col gap-3 relative" style={{ zIndex: 1 }}>
+              {/* Summary Box */}
+              <div className="bg-slate-100/90 border border-slate-300 rounded-xl p-2.5 space-y-2 text-[11px] font-bold">
+                <div className="flex items-center justify-between gap-2 bg-slate-200/80 border border-slate-400 rounded-md px-2.5 py-1.5">
+                  <span>الترتيب :</span>
+                  <span className="font-mono-num text-[#173f7b]">
+                    {item.rank !== null ? item.rank : '—'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 bg-slate-200/80 border border-slate-400 rounded-md px-2.5 py-1.5">
+                  <span>النسبة :</span>
+                  <span className="font-mono-num text-[#173f7b]">
+                    {item.complete ? `${item.ratio.toFixed(1)}%` : '—'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 bg-slate-200/80 border border-slate-400 rounded-md px-2.5 py-1.5">
+                  <span>التقدير :</span>
+                  <span className="text-[#0f172a]">{item.gradeLabel}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 bg-slate-200/80 border border-slate-400 rounded-md px-2.5 py-1.5">
+                  <span>النتيجة :</span>
+                  <span className="text-[#0f172a]">{item.statusLabel}</span>
+                </div>
+              </div>
+
+              {/* Notes Box */}
+              <div className="flex-1 bg-slate-100/90 border border-slate-300 rounded-xl p-2.5 flex flex-col">
+                <div className="text-center text-[12px] font-bold mb-2">الملاحظات</div>
+                {item.notes ? (
+                  <div className="text-[11px] leading-relaxed text-slate-900 whitespace-pre-wrap">
+                    {item.notes}
+                  </div>
+                ) : (
+                  <div className="space-y-4 mt-1 flex-1">
+                    <div className="border-b border-dotted border-slate-500 h-3" />
+                    <div className="border-b border-dotted border-slate-500 h-3" />
+                    <div className="border-b border-dotted border-slate-500 h-3" />
+                    <div className="border-b border-dotted border-slate-500 h-3" />
+                    <div className="border-b border-dotted border-slate-500 h-3" />
+                    <div className="border-b border-dotted border-slate-500 h-3" />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
-        <div className="text-center text-xs leading-loose" style={{ direction: 'rtl' }}>
-          {guideName && <div>مرشد الصف: {guideName}</div>}
-          <div>توقيع مرشد الصف: ........................</div>
-          <div className="mt-5">توقيع مدير المدرسة: ........................</div>
+
+        {/* Bottom Signatures Row */}
+        <div
+          className="flex items-center justify-between gap-6 pt-4 mt-4 border-t border-slate-300 text-[12px] font-bold"
+          style={{ direction: 'rtl' }}
+        >
+          <div className="flex items-center gap-2">
+            <span
+              className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#173f7b] text-white shrink-0"
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+            </span>
+            <span>
+              مرشد الصف : {guideName ? guideName : '........................'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span
+              className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#173f7b] text-white shrink-0"
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2">
+                <rect width="20" height="14" x="2" y="7" rx="2" />
+                <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+              </svg>
+            </span>
+            <span>المدير : ........................</span>
+          </div>
         </div>
       </div>
-    </div>
+
+      {/* Page 2: General Guidelines (Messages to Parent & Student + School Logo + Approval Date) */}
+      <div
+        className="print-page max-w-[190mm] mx-auto text-[#111] flex flex-col justify-between relative"
+        style={{
+          border: '2.5px solid #1e293b',
+          padding: '14px 18px',
+          minHeight: '270mm',
+          boxSizing: 'border-box',
+          background: '#ffffff',
+        }}
+      >
+        {/* Centered Faint School Watermark */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute inset-0 flex items-center justify-center"
+          style={{ zIndex: 0 }}
+        >
+          <img
+            src="/school-logo.png"
+            alt=""
+            className="w-[340px] h-[340px] object-contain opacity-[0.08]"
+          />
+        </div>
+
+        {/* Top Official School Header */}
+        <div className="relative text-center font-bold leading-relaxed" style={{ zIndex: 1, direction: 'rtl' }}>
+          <div className="text-[13px]">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>
+          <div className="text-[12px]">{header.ministryLine}</div>
+          <div className="text-[12px]">{header.localityLine}</div>
+          <div className="text-[12px]">{header.officeLine}</div>
+          <div className="text-[17px] text-[#0f172a] underline underline-offset-4 mt-1">
+            {header.schoolName}
+          </div>
+        </div>
+
+        {/* Messages Body */}
+        <div className="relative my-6 space-y-6 text-right" style={{ zIndex: 1, direction: 'rtl' }}>
+          <h2 className="text-[18px] font-bold underline underline-offset-4 text-[#0f172a]">
+            إرشادات عامة :-
+          </h2>
+
+          <div className="space-y-2.5 text-[14px] leading-loose">
+            <div className="font-bold text-[15px] text-[#173f7b]">السيد ولي الأمر :</div>
+            <ul className="space-y-1.5 pr-4 list-none">
+              <li>* حضوركم للمدرسة يشرفنا وتعاونكم معنا زادنا لتحقيق خططنا وبرامجنا.</li>
+              <li>* تربية وتعليم الأبناء مشروع استثماري مستقبلي.</li>
+            </ul>
+          </div>
+
+          <div className="space-y-2.5 text-[14px] leading-loose pt-2">
+            <div className="font-bold text-[15px] text-[#173f7b]">أيها التلميذ :</div>
+            <ul className="space-y-2 pr-6 list-disc">
+              <li>حافظ على أداء الصلوات في مواعيدها.</li>
+              <li>احترم معلميك وتعاون معهم لمصلحتك ومصلحة أسرتك والمجتمع والوطن.</li>
+              <li>اظهر بالمظهر المشرف وتحلى بالسلوك القويم داخل وخارج المدرسة.</li>
+              <li>ساعد أسرتك في ما تطلبه من أعمال.</li>
+              <li>اجتهد في استذكار دروسك اليومية لتحقيق النجاح والتفوق.</li>
+            </ul>
+          </div>
+        </div>
+
+        {/* Bottom Logo & Result Approval Date */}
+        <div
+          className="relative flex flex-col items-center justify-center text-center pt-4 pb-2"
+          style={{ zIndex: 1, direction: 'rtl' }}
+        >
+          <img
+            src="/school-logo.png"
+            alt="شعار المدرسة"
+            className="w-[100px] h-[100px] object-contain mb-2"
+          />
+          <div className="text-[13px] font-bold text-[#0f172a]">
+            تاريخ اعتماد النتيجة : <span className="font-mono-num">{approvalDateText}</span>
+          </div>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -161,6 +358,7 @@ export function PrintViews({
   subjects,
   summary,
   term,
+  termLock,
   settings,
   guideName,
 }: {
@@ -169,6 +367,7 @@ export function PrintViews({
   subjects: Subject[];
   summary: ClassTermSummary;
   term: TermKey;
+  termLock?: TermLock | null;
   settings: SchoolSettings;
   guideName?: string;
 }) {
@@ -176,6 +375,7 @@ export function PrintViews({
 
   const termLabel = termDisplayName(term);
   const header = resolveHeaderForClass(settings, schoolClass);
+  const approvalDateText = formatApprovalDate(termLock);
 
   if (target.type === 'student') {
     const item: ComputedStudentResult | undefined = summary.results.find(
@@ -191,6 +391,7 @@ export function PrintViews({
           termLabel={termLabel}
           settings={settings}
           guideName={guideName}
+          approvalDateText={approvalDateText}
         />
       </section>
     );
@@ -217,6 +418,7 @@ export function PrintViews({
             termLabel={termLabel}
             settings={settings}
             guideName={guideName}
+            approvalDateText={approvalDateText}
           />
         ))}
       </section>

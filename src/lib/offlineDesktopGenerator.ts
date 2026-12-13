@@ -550,7 +550,7 @@ export function buildOfflineDesktopHtml(
 
     @media print {
       @page { size: A4 portrait; margin: 10mm; }
-      body { background: #fff !important; }
+      body { background: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .no-print { display: none !important; }
       .print-only { display: block !important; }
       .print-page { page-break-after: always; break-after: page; max-width: 190mm; margin: 0 auto; color: #111; }
@@ -710,22 +710,94 @@ export function buildOfflineDesktopHtml(
         };
       }
 
+      function safeCleanId(val, prefix) {
+        return typeof val === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(val) ? val : makeId(prefix);
+      }
+
+      function safeBoundedNum(val, min, max, fallback) {
+        var n = Number(val);
+        return isFinite(n) && n >= min && n <= max ? n : fallback;
+      }
+
       function normalizeSchoolData(raw) {
-        var obj = raw && typeof raw === 'object' ? raw : {};
-        var classes = Array.isArray(obj.classes) ? obj.classes : [];
+        var obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+        var rawSettings = obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings) ? obj.settings : {};
+        var cleanSettings = {};
+        if (typeof rawSettings.schoolName === 'string') cleanSettings.schoolName = rawSettings.schoolName.trim().slice(0, 120);
+        if (typeof rawSettings.ministryLine === 'string') cleanSettings.ministryLine = rawSettings.ministryLine.trim().slice(0, 120);
+        if (typeof rawSettings.localityLine === 'string') cleanSettings.localityLine = rawSettings.localityLine.trim().slice(0, 120);
+        if (typeof rawSettings.officeLine === 'string') cleanSettings.officeLine = rawSettings.officeLine.trim().slice(0, 120);
+        if (typeof rawSettings.middleSchoolName === 'string') cleanSettings.middleSchoolName = rawSettings.middleSchoolName.trim().slice(0, 120);
+        if (typeof rawSettings.middleOfficeLine === 'string') cleanSettings.middleOfficeLine = rawSettings.middleOfficeLine.trim().slice(0, 120);
+        if (typeof rawSettings.academicYear === 'string') cleanSettings.academicYear = rawSettings.academicYear.trim().slice(0, 30);
+
+        var classes = Array.isArray(obj.classes) ? obj.classes.slice(0, 50) : [];
         return {
           version: 4,
-          exportedAt: obj.exportedAt || new Date().toISOString(),
-          settings: obj.settings && typeof obj.settings === 'object' ? obj.settings : {},
-          classes: classes.map(function (c, idx) {
+          exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt.slice(0, 40) : new Date().toISOString(),
+          settings: cleanSettings,
+          classes: classes.filter(function (c) {
+            return c && typeof c === 'object' && !Array.isArray(c);
+          }).map(function (c, idx) {
+            var rawSubjs = Array.isArray(c.subjects) ? c.subjects.slice(0, 50) : [];
+            var rawStuds = Array.isArray(c.students) ? c.students.slice(0, 200) : [];
+            var rawScores = Array.isArray(c.scores) ? c.scores.slice(0, 400) : [];
+
+            var subjects = rawSubjs.filter(function (s) {
+              return s && typeof s === 'object' && !Array.isArray(s) && typeof s.name === 'string' && s.name.trim().length > 0;
+            }).map(function (s, sIdx) {
+              return {
+                id: safeCleanId(s.id, 's'),
+                name: s.name.trim().slice(0, 80),
+                maxFirst: safeBoundedNum(s.maxFirst, 1, 1000, 50),
+                maxLast: safeBoundedNum(s.maxLast, 1, 1000, 50),
+                order: safeBoundedNum(s.order, 0, 10000, sIdx + 1)
+              };
+            });
+
+            var students = rawStuds.filter(function (st) {
+              return st && typeof st === 'object' && !Array.isArray(st) && typeof st.name === 'string' && st.name.trim().length > 0;
+            }).map(function (st, stIdx) {
+              return {
+                id: safeCleanId(st.id, 'st'),
+                name: st.name.trim().slice(0, 100),
+                order: safeBoundedNum(st.order, 0, 10000, stIdx + 1)
+              };
+            });
+
+            var scores = rawScores.filter(function (sc) {
+              return sc && typeof sc === 'object' && !Array.isArray(sc) &&
+                typeof sc.studentId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(sc.studentId) &&
+                (sc.term === 'first' || sc.term === 'last');
+            }).map(function (sc) {
+              var cleanVals = {};
+              if (sc.values && typeof sc.values === 'object' && !Array.isArray(sc.values)) {
+                var keys = Object.keys(sc.values).slice(0, 50);
+                for (var kIdx = 0; kIdx < keys.length; kIdx++) {
+                  var k = keys[kIdx];
+                  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(k)) continue;
+                  var num = Number(sc.values[k]);
+                  if (isFinite(num) && num >= 0 && num <= 1000) {
+                    cleanVals[k] = num;
+                  }
+                }
+              }
+              return {
+                studentId: sc.studentId,
+                term: sc.term,
+                values: cleanVals,
+                notes: typeof sc.notes === 'string' ? sc.notes.trim().slice(0, 500) : ''
+              };
+            });
+
             return {
-              id: c && c.id ? String(c.id) : makeId('c'),
-              name: c && c.name ? String(c.name) : ('صف ' + (idx + 1)),
-              stage: c && c.stage === 'middle' ? 'middle' : 'primary',
-              order: Number(c && c.order) || (idx + 1),
-              subjects: Array.isArray(c && c.subjects) ? c.subjects : [],
-              students: Array.isArray(c && c.students) ? c.students : [],
-              scores: Array.isArray(c && c.scores) ? c.scores : []
+              id: safeCleanId(c.id, 'c'),
+              name: typeof c.name === 'string' && c.name.trim() ? c.name.trim().slice(0, 80) : ('صف ' + (idx + 1)),
+              stage: c.stage === 'middle' ? 'middle' : 'primary',
+              order: safeBoundedNum(c.order, 0, 10000, idx + 1),
+              subjects: subjects,
+              students: students,
+              scores: scores
             };
           })
         };
@@ -2162,12 +2234,17 @@ export function buildOfflineDesktopHtml(
         document.getElementById('sync-tab-export-btn').onclick = exportSyncJson;
         document.getElementById('import-json-file').onchange = function (e) {
           var file = e.target.files && e.target.files[0];
+          e.target.value = '';
           if (!file) return;
+          if (file.size > 5 * 1024 * 1024) {
+            showToast('حجم الملف أكبر من الحد المسموح (5 ميجابايت).');
+            return;
+          }
           var reader = new FileReader();
           reader.onload = function () {
             try {
               var parsed = JSON.parse(String(reader.result || ''));
-              if (!parsed || !Array.isArray(parsed.classes) || !parsed.settings) {
+              if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.classes) || !parsed.settings || typeof parsed.settings !== 'object' || Array.isArray(parsed.settings)) {
                 showToast('صيغة الملف غير صالحة.');
                 return;
               }
@@ -2204,77 +2281,144 @@ export function buildOfflineDesktopHtml(
         };
       }
 
+      function formatOfflineApprovalDate() {
+        var d = new Date();
+        var day = String(d.getDate()).padStart(2, '0');
+        var month = String(d.getMonth() + 1).padStart(2, '0');
+        var year = d.getFullYear();
+        return day + ' / ' + month + ' / ' + year + 'م';
+      }
+
       function buildCertificatePageHtml(item, cls, header, termLabel) {
         var totalPass = item.rows.reduce(function (acc, r) { return acc + r.passMark; }, 0);
-        return '<div class="print-page">' +
-          '<div style="display:grid;grid-template-columns:148px 1fr;align-items:center;gap:14px;padding-bottom:10px;margin-bottom:10px;border-bottom:4px double #b38b24;direction:ltr;">' +
-            '<div>' + logoHtml(140, 140) + '</div>' +
-            '<div style="text-align:center;font-weight:700;line-height:1.6;direction:rtl;">' +
-              '<div style="font-size:14px;">بسم الله الرحمن الرحيم</div>' +
+        var approvalDateText = formatOfflineApprovalDate();
+        var guideLine = state.operator && state.operator.displayName ? state.operator.displayName : '........................';
+
+        var page1 =
+          '<div class="print-page" style="border:2.5px solid #1e293b;padding:10px 14px;min-height:270mm;box-sizing:border-box;background:#ffffff;display:flex;flex-direction:column;justify-content:space-between;">' +
+            '<div>' +
+              '<div style="display:grid;grid-template-columns:94px 1fr 94px;align-items:center;gap:12px;padding-bottom:8px;margin-bottom:8px;direction:rtl;">' +
+                '<div style="display:flex;justify-content:center;">' + logoHtml(90, 90) + '</div>' +
+                '<div style="text-align:center;font-weight:700;line-height:1.45;">' +
+                  '<div style="font-size:13px;">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>' +
+                  '<div style="font-size:12px;color:#1e293b;margin-top:2px;">﴿ وقل رب زدني علماً ﴾</div>' +
+                  '<div style="font-size:11px;margin-top:2px;">' + esc(header.ministryLine) + '</div>' +
+                  '<div style="font-size:11px;">' + esc(header.localityLine) + '</div>' +
+                  '<div style="font-size:11px;">' + esc(header.officeLine) + '</div>' +
+                  '<div style="font-size:16px;color:#0f172a;text-decoration:underline;text-underline-offset:4px;margin-top:3px;">' + esc(header.schoolName) + '</div>' +
+                  '<div style="font-size:13px;margin-top:3px;">نتيجة ' + esc(termLabel) + ' — العام الدراسي <span class="num">' + esc(header.academicYear) + '</span></div>' +
+                '</div>' +
+                '<div style="display:flex;justify-content:center;">' + logoHtml(90, 90) + '</div>' +
+              '</div>' +
+
+              '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:6px 10px;margin-bottom:10px;font-size:13px;font-weight:700;border-top:1px solid #cbd5e1;border-bottom:1px solid #cbd5e1;background:#f8fafc;direction:rtl;">' +
+                '<div>الاسم : <span style="color:#173f7b;font-size:14px;margin-right:4px;">' + esc(item.student.name) + '</span></div>' +
+                '<div>الصف : <span style="color:#173f7b;margin-right:4px;">' + esc(cls.name) + '</span></div>' +
+              '</div>' +
+
+              '<div style="display:grid;grid-template-columns:1fr 205px;gap:12px;align-items:stretch;position:relative;direction:rtl;">' +
+                '<div style="position:relative;display:flex;flex-direction:column;justify-content:space-between;">' +
+                  '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0.09;z-index:0;">' +
+                    logoHtml(230, 230) +
+                  '</div>' +
+                  '<div style="position:relative;z-index:1;">' +
+                    '<table style="width:100%;border-collapse:collapse;text-align:center;font-size:12px;border:2px solid #0f172a;">' +
+                      '<thead><tr style="background:#e2e8f0;color:#0f172a;">' +
+                        '<th style="border:1px solid #1e293b;padding:5px 8px;font-weight:700;">المادة</th>' +
+                        '<th style="border:1px solid #1e293b;padding:5px 8px;font-weight:700;">الدرجة القصوى</th>' +
+                        '<th style="border:1px solid #1e293b;padding:5px 8px;font-weight:700;">درجة النجاح</th>' +
+                        '<th style="border:1px solid #1e293b;padding:5px 8px;font-weight:700;">درجة الطالب</th>' +
+                      '</tr></thead><tbody>' +
+                      item.rows.map(function (r) {
+                        return '<tr>' +
+                          '<td style="border:1px solid #1e293b;padding:5px 8px;font-weight:700;text-align:right;">' + esc(r.subjectName) + '</td>' +
+                          '<td class="num" style="border:1px solid #1e293b;padding:5px 8px;">' + r.max + '</td>' +
+                          '<td class="num" style="border:1px solid #1e293b;padding:5px 8px;">' + r.passMark + '</td>' +
+                          '<td class="num" style="border:1px solid #1e293b;padding:5px 8px;font-weight:700;">' + (r.score !== null ? r.score : '—') + '</td>' +
+                        '</tr>';
+                      }).join('') +
+                    '</tbody></table>' +
+
+                    '<table style="width:100%;border-collapse:collapse;text-align:center;font-size:12px;border:2px solid #0f172a;margin-top:10px;">' +
+                      '<tbody><tr style="font-weight:700;">' +
+                        '<th style="border:1px solid #1e293b;padding:5px 8px;background:#e2e8f0;color:#0f172a;width:38%;">المجموع</th>' +
+                        '<td class="num" style="border:1px solid #1e293b;padding:5px 8px;width:20%;">' + item.max + '</td>' +
+                        '<td class="num" style="border:1px solid #1e293b;padding:5px 8px;width:20%;">' + totalPass + '</td>' +
+                        '<td class="num" style="border:1px solid #1e293b;padding:5px 8px;width:22%;">' + item.sum + '</td>' +
+                      '</tr></tbody>' +
+                    '</table>' +
+                  '</div>' +
+                '</div>' +
+
+                '<div style="display:flex;flex-direction:column;gap:10px;position:relative;z-index:1;">' +
+                  '<div style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:7px;font-size:11px;font-weight:700;">' +
+                    '<div style="display:flex;justify-content:space-between;background:#e2e8f0;border:1px solid #94a3b8;border-radius:6px;padding:5px 8px;"><span>الترتيب :</span><span class="num" style="color:#173f7b;">' + (item.rank !== null ? item.rank : '—') + '</span></div>' +
+                    '<div style="display:flex;justify-content:space-between;background:#e2e8f0;border:1px solid #94a3b8;border-radius:6px;padding:5px 8px;"><span>النسبة :</span><span class="num" style="color:#173f7b;">' + (item.complete ? item.ratio.toFixed(1) + '%' : '—') + '</span></div>' +
+                    '<div style="display:flex;justify-content:space-between;background:#e2e8f0;border:1px solid #94a3b8;border-radius:6px;padding:5px 8px;"><span>التقدير :</span><span>' + esc(item.gradeLabel) + '</span></div>' +
+                    '<div style="display:flex;justify-content:space-between;background:#e2e8f0;border:1px solid #94a3b8;border-radius:6px;padding:5px 8px;"><span>النتيجة :</span><span>' + esc(item.statusLabel) + '</span></div>' +
+                  '</div>' +
+
+                  '<div style="flex:1;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:12px;padding:10px;display:flex;flex-direction:column;">' +
+                    '<div style="text-align:center;font-size:12px;font-weight:700;margin-bottom:8px;">الملاحظات</div>' +
+                    (item.notes
+                      ? '<div style="font-size:11px;line-height:1.6;color:#0f172a;white-space:pre-wrap;">' + esc(item.notes) + '</div>'
+                      : '<div style="display:flex;flex-direction:column;gap:14px;margin-top:4px;"><div style="border-bottom:1px dotted #64748b;height:12px;"></div><div style="border-bottom:1px dotted #64748b;height:12px;"></div><div style="border-bottom:1px dotted #64748b;height:12px;"></div><div style="border-bottom:1px dotted #64748b;height:12px;"></div><div style="border-bottom:1px dotted #64748b;height:12px;"></div><div style="border-bottom:1px dotted #64748b;height:12px;"></div></div>') +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:20px;padding-top:12px;margin-top:14px;border-top:1px solid #cbd5e1;font-size:12px;font-weight:700;direction:rtl;">' +
+              '<div style="display:flex;align-items:center;gap:6px;">' +
+                '<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#173f7b;color:#fff;font-size:11px;">✎</span>' +
+                '<span>مرشد الصف : ' + esc(guideLine) + '</span>' +
+              '</div>' +
+              '<div style="display:flex;align-items:center;gap:6px;">' +
+                '<span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#173f7b;color:#fff;font-size:11px;">✓</span>' +
+                '<span>المدير : ........................</span>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+
+        var page2 =
+          '<div class="print-page" style="border:2.5px solid #1e293b;padding:14px 18px;min-height:270mm;box-sizing:border-box;background:#ffffff;display:flex;flex-direction:column;justify-content:space-between;position:relative;direction:rtl;">' +
+            '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0.08;z-index:0;">' +
+              logoHtml(340, 340) +
+            '</div>' +
+            '<div style="position:relative;z-index:1;text-align:center;font-weight:700;line-height:1.6;">' +
+              '<div style="font-size:13px;">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>' +
               '<div style="font-size:12px;">' + esc(header.ministryLine) + '</div>' +
               '<div style="font-size:12px;">' + esc(header.localityLine) + '</div>' +
               '<div style="font-size:12px;">' + esc(header.officeLine) + '</div>' +
-              '<div style="font-size:18px;color:#173f7b;margin-top:2px;">' + esc(header.schoolName) + '</div>' +
-              '<div style="font-size:14px;">نتيجة ' + esc(termLabel) + '</div>' +
+              '<div style="font-size:17px;color:#0f172a;text-decoration:underline;text-underline-offset:4px;margin-top:3px;">' + esc(header.schoolName) + '</div>' +
             '</div>' +
-          '</div>' +
-          '<div style="text-align:center;font-size:12px;font-weight:600;margin:8px 0;">' +
-            'الصف: ' + esc(cls.name) + ' &nbsp;|&nbsp; العام الدراسي: ' + esc(header.academicYear) + ' &nbsp;|&nbsp; ' + esc(termLabel) +
-          '</div>' +
-          '<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;margin:14px 0;direction:ltr;min-height:108px;">' +
-            '<div style="width:108px;height:108px;border-radius:50%;border:4px double #b38b24;background:linear-gradient(145deg,#fffdf6,#f3ead1);color:#173f7b;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;flex-shrink:0;">' +
-              '<strong class="num" style="font-size:22px;line-height:1;">' + (item.rank !== null ? item.rank : '—') + '</strong>' +
-              '<span style="font-size:11px;font-weight:700;margin-top:3px;">الترتيب</span>' +
-              '<span class="num" style="font-size:13px;font-weight:700;color:#8a6816;margin-top:2px;">' + (item.complete ? item.ratio.toFixed(1) + '%' : '—') + '</span>' +
-              '<span style="font-size:10px;">النسبة</span>' +
+
+            '<div style="position:relative;z-index:1;text-align:right;margin:16px 0;line-height:2;">' +
+              '<h2 style="margin:0 0 14px 0;font-size:18px;font-weight:700;text-decoration:underline;text-underline-offset:4px;color:#0f172a;">إرشادات عامة :-</h2>' +
+              '<div style="margin-bottom:16px;font-size:14px;">' +
+                '<div style="font-weight:700;font-size:15px;color:#173f7b;margin-bottom:6px;">السيد ولي الأمر :</div>' +
+                '<div style="padding-right:12px;">* حضوركم للمدرسة يشرفنا وتعاونكم معنا زادنا لتحقيق خططنا وبرامجنا.</div>' +
+                '<div style="padding-right:12px;">* تربية وتعليم الأبناء مشروع استثماري مستقبلي.</div>' +
+              '</div>' +
+              '<div style="font-size:14px;">' +
+                '<div style="font-weight:700;font-size:15px;color:#173f7b;margin-bottom:6px;">أيها التلميذ :</div>' +
+                '<ul style="margin:0;padding-right:24px;line-height:2.1;">' +
+                  '<li>حافظ على أداء الصلوات في مواعيدها.</li>' +
+                  '<li>احترم معلميك وتعاون معهم لمصلحتك ومصلحة أسرتك والمجتمع والوطن.</li>' +
+                  '<li>اظهر بالمظهر المشرف وتحلى بالسلوك القويم داخل وخارج المدرسة.</li>' +
+                  '<li>ساعد أسرتك في ما تطلبه من أعمال.</li>' +
+                  '<li>اجتهد في استذكار دروسك اليومية لتحقيق النجاح والتفوق.</li>' +
+                '</ul>' +
+              '</div>' +
             '</div>' +
-            '<div style="flex:1;text-align:right;font-weight:700;font-size:18px;padding:10px 14px;border-bottom:2px solid #b38b24;direction:rtl;">' +
-              'اسم الطالب: ' + esc(item.student.name) +
+
+            '<div style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:10px 0;">' +
+              '<div style="margin-bottom:8px;">' + logoHtml(100, 100) + '</div>' +
+              '<div style="font-size:13px;font-weight:700;color:#0f172a;">تاريخ اعتماد النتيجة : <span class="num">' + esc(approvalDateText) + '</span></div>' +
             '</div>' +
-          '</div>' +
-          '<div style="width:88%;margin:14px auto;padding:6px;border-radius:12px;border:4px double #b38b24;background:#fffdf7;">' +
-            '<table style="width:100%;border-collapse:collapse;text-align:center;font-size:13px;border:2px solid #173f7b;">' +
-              '<thead><tr style="background:#edf2f8;color:#173f7b;">' +
-                '<th style="border:1px solid #c6ad72;padding:7px 10px;">المادة</th>' +
-                '<th style="border:1px solid #c6ad72;padding:7px 10px;">الدرجة الكاملة</th>' +
-                '<th style="border:1px solid #c6ad72;padding:7px 10px;">درجة النجاح</th>' +
-                '<th style="border:1px solid #c6ad72;padding:7px 10px;">درجة الطالب</th>' +
-              '</tr></thead><tbody>' +
-              item.rows.map(function (r) {
-                return '<tr>' +
-                  '<td style="border:1px solid #c6ad72;padding:7px 10px;font-weight:600;">' + esc(r.subjectName) + '</td>' +
-                  '<td class="num" style="border:1px solid #c6ad72;padding:7px 10px;">' + r.max + '</td>' +
-                  '<td class="num" style="border:1px solid #c6ad72;padding:7px 10px;">' + r.passMark + '</td>' +
-                  '<td class="num" style="border:1px solid #c6ad72;padding:7px 10px;font-weight:700;">' + (r.score !== null ? r.score : '—') + '</td>' +
-                '</tr>';
-              }).join('') +
-              '<tr style="background:#e7edf7;color:#132f5c;font-weight:700;">' +
-                '<th style="border:1px solid #c6ad72;padding:7px 10px;">المجموع</th>' +
-                '<th class="num" style="border:1px solid #c6ad72;padding:7px 10px;">' + item.max + '</th>' +
-                '<th class="num" style="border:1px solid #c6ad72;padding:7px 10px;">' + totalPass + '</th>' +
-                '<th class="num" style="border:1px solid #c6ad72;padding:7px 10px;">' + item.sum + '</th>' +
-              '</tr>' +
-              '<tr style="background:#fbf8ef;font-weight:700;font-size:12px;">' +
-                '<td style="border:1px solid #c6ad72;padding:7px 10px;">التقدير العام</td>' +
-                '<td style="border:1px solid #c6ad72;padding:7px 10px;">' + esc(item.gradeLabel) + '</td>' +
-                '<td style="border:1px solid #c6ad72;padding:7px 10px;">النتيجة النهائية</td>' +
-                '<td style="border:1px solid #c6ad72;padding:7px 10px;">' + esc(item.statusLabel) + '</td>' +
-              '</tr>' +
-            '</tbody></table>' +
-          '</div>' +
-          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:22px;align-items:start;direction:ltr;">' +
-            '<div style="text-align:right;font-size:12px;direction:rtl;">' +
-              '<div style="font-weight:700;margin-bottom:4px;">ملاحظات مرشد الصف:</div>' +
-              (item.notes
-                ? '<div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;min-height:58px;line-height:1.6;">' + esc(item.notes) + '</div>'
-                : '<div style="height:28px;border-bottom:1px dotted #64748b;"></div><div style="height:28px;border-bottom:1px dotted #64748b;"></div>') +
-            '</div>' +
-            '<div style="text-align:center;font-size:12px;line-height:2;direction:rtl;">' +
-              '<div>توقيع مرشد الصف: ........................</div>' +
-              '<div style="margin-top:18px;">توقيع مدير المدرسة: ........................</div>' +
-            '</div>' +
-          '</div>' +
-        '</div>';
+          '</div>';
+
+        return page1 + page2;
       }
 
       function printTarget(target) {

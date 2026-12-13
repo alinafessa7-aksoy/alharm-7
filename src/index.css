@@ -35,6 +35,8 @@
   body {
     background: #ffffff !important;
     color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .no-print {
@@ -46,9 +48,15 @@
   }
 
   .print-page {
-    padding: 4mm;
+    padding: 2mm;
     background: #ffffff;
     color: #111827;
     page-break-after: always;
+    break-after: page;
+  }
+
+  .print-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
   }
 }

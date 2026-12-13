@@ -356,7 +356,7 @@ export function ScoreEntryView({
       );
       onToast('success', `تم حفظ درجات "${selectedStudent.name}" في ${termDisplayName(term)} بنجاح.`);
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'تعذر حفظ الدرجات.');
+      onToast('error', getReadableFirestoreMessage(err, 'تعذر حفظ الدرجات.'));
     } finally {
       setSaving(false);
     }

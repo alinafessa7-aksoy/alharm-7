@@ -263,21 +263,21 @@ export function AuthGate({
           ) : (
             <form onSubmit={handleStaffSubmit} className="mt-5 space-y-4">
               <p className="text-xs text-slate-600 leading-relaxed">
-                أدخل الاسم الذي حدده لك مدير المدرسة وكلمة السر (الافتراضية <span className="font-mono-num font-semibold">1234</span> ما لم يتم تغييرها).
+                أدخل اسم الدخول وكلمة السر الخاصة بك كما حددتها الإدارة.
               </p>
 
               <div>
                 <label htmlFor="staff_username" className="block text-xs font-semibold text-slate-700 mb-1">
-                  الاسم المحدد للدخول
+                  اسم الدخول
                 </label>
                 <input
                   id="staff_username"
                   type="text"
-                  autoComplete="username"
+                  autoComplete="off"
                   maxLength={MAX_LENGTHS.USERNAME}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="مثال: الوكيل أو مرشد الصف الأول"
+                  placeholder="أدخل اسم الدخول"
                   className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#173f7b]/25 focus:border-[#173f7b]"
                 />
               </div>
