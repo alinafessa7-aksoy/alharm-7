@@ -27,6 +27,7 @@ import type {
   Subject,
   TermKey,
 } from '../types/school';
+import { ResultsAnalyticsSection } from './ResultsAnalyticsSection';
 
 type StatusFilter = 'all' | 'pass' | 'fail' | 'incomplete';
 type SortMode = 'rank' | 'order' | 'name';
@@ -206,6 +207,18 @@ export function ResultsView({
           </div>
         </div>
       </div>
+
+      {/* Statistics, Charts & Top Students Ranking */}
+      <ResultsAnalyticsSection
+        schoolClass={schoolClass}
+        subjects={subjects}
+        summary={summary}
+        term={term}
+        canPrintAndExport={canPrintAndExport}
+        pdfBusy={pdfBusy}
+        onPrintStudent={onPrintStudent}
+        onPdfStudent={handlePdfStudentClick}
+      />
 
       {/* Main Results Table Panel */}
       <div className="bg-white border border-slate-200 rounded-xl p-5">

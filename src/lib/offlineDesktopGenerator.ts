@@ -710,94 +710,22 @@ export function buildOfflineDesktopHtml(
         };
       }
 
-      function safeCleanId(val, prefix) {
-        return typeof val === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(val) ? val : makeId(prefix);
-      }
-
-      function safeBoundedNum(val, min, max, fallback) {
-        var n = Number(val);
-        return isFinite(n) && n >= min && n <= max ? n : fallback;
-      }
-
       function normalizeSchoolData(raw) {
-        var obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-        var rawSettings = obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings) ? obj.settings : {};
-        var cleanSettings = {};
-        if (typeof rawSettings.schoolName === 'string') cleanSettings.schoolName = rawSettings.schoolName.trim().slice(0, 120);
-        if (typeof rawSettings.ministryLine === 'string') cleanSettings.ministryLine = rawSettings.ministryLine.trim().slice(0, 120);
-        if (typeof rawSettings.localityLine === 'string') cleanSettings.localityLine = rawSettings.localityLine.trim().slice(0, 120);
-        if (typeof rawSettings.officeLine === 'string') cleanSettings.officeLine = rawSettings.officeLine.trim().slice(0, 120);
-        if (typeof rawSettings.middleSchoolName === 'string') cleanSettings.middleSchoolName = rawSettings.middleSchoolName.trim().slice(0, 120);
-        if (typeof rawSettings.middleOfficeLine === 'string') cleanSettings.middleOfficeLine = rawSettings.middleOfficeLine.trim().slice(0, 120);
-        if (typeof rawSettings.academicYear === 'string') cleanSettings.academicYear = rawSettings.academicYear.trim().slice(0, 30);
-
-        var classes = Array.isArray(obj.classes) ? obj.classes.slice(0, 50) : [];
+        var obj = raw && typeof raw === 'object' ? raw : {};
+        var classes = Array.isArray(obj.classes) ? obj.classes : [];
         return {
           version: 4,
-          exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt.slice(0, 40) : new Date().toISOString(),
-          settings: cleanSettings,
-          classes: classes.filter(function (c) {
-            return c && typeof c === 'object' && !Array.isArray(c);
-          }).map(function (c, idx) {
-            var rawSubjs = Array.isArray(c.subjects) ? c.subjects.slice(0, 50) : [];
-            var rawStuds = Array.isArray(c.students) ? c.students.slice(0, 200) : [];
-            var rawScores = Array.isArray(c.scores) ? c.scores.slice(0, 400) : [];
-
-            var subjects = rawSubjs.filter(function (s) {
-              return s && typeof s === 'object' && !Array.isArray(s) && typeof s.name === 'string' && s.name.trim().length > 0;
-            }).map(function (s, sIdx) {
-              return {
-                id: safeCleanId(s.id, 's'),
-                name: s.name.trim().slice(0, 80),
-                maxFirst: safeBoundedNum(s.maxFirst, 1, 1000, 50),
-                maxLast: safeBoundedNum(s.maxLast, 1, 1000, 50),
-                order: safeBoundedNum(s.order, 0, 10000, sIdx + 1)
-              };
-            });
-
-            var students = rawStuds.filter(function (st) {
-              return st && typeof st === 'object' && !Array.isArray(st) && typeof st.name === 'string' && st.name.trim().length > 0;
-            }).map(function (st, stIdx) {
-              return {
-                id: safeCleanId(st.id, 'st'),
-                name: st.name.trim().slice(0, 100),
-                order: safeBoundedNum(st.order, 0, 10000, stIdx + 1)
-              };
-            });
-
-            var scores = rawScores.filter(function (sc) {
-              return sc && typeof sc === 'object' && !Array.isArray(sc) &&
-                typeof sc.studentId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(sc.studentId) &&
-                (sc.term === 'first' || sc.term === 'last');
-            }).map(function (sc) {
-              var cleanVals = {};
-              if (sc.values && typeof sc.values === 'object' && !Array.isArray(sc.values)) {
-                var keys = Object.keys(sc.values).slice(0, 50);
-                for (var kIdx = 0; kIdx < keys.length; kIdx++) {
-                  var k = keys[kIdx];
-                  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(k)) continue;
-                  var num = Number(sc.values[k]);
-                  if (isFinite(num) && num >= 0 && num <= 1000) {
-                    cleanVals[k] = num;
-                  }
-                }
-              }
-              return {
-                studentId: sc.studentId,
-                term: sc.term,
-                values: cleanVals,
-                notes: typeof sc.notes === 'string' ? sc.notes.trim().slice(0, 500) : ''
-              };
-            });
-
+          exportedAt: obj.exportedAt || new Date().toISOString(),
+          settings: obj.settings && typeof obj.settings === 'object' ? obj.settings : {},
+          classes: classes.map(function (c, idx) {
             return {
-              id: safeCleanId(c.id, 'c'),
-              name: typeof c.name === 'string' && c.name.trim() ? c.name.trim().slice(0, 80) : ('صف ' + (idx + 1)),
-              stage: c.stage === 'middle' ? 'middle' : 'primary',
-              order: safeBoundedNum(c.order, 0, 10000, idx + 1),
-              subjects: subjects,
-              students: students,
-              scores: scores
+              id: c && c.id ? String(c.id) : makeId('c'),
+              name: c && c.name ? String(c.name) : ('صف ' + (idx + 1)),
+              stage: c && c.stage === 'middle' ? 'middle' : 'primary',
+              order: Number(c && c.order) || (idx + 1),
+              subjects: Array.isArray(c && c.subjects) ? c.subjects : [],
+              students: Array.isArray(c && c.students) ? c.students : [],
+              scores: Array.isArray(c && c.scores) ? c.scores : []
             };
           })
         };
@@ -1705,6 +1633,97 @@ export function buildOfflineDesktopHtml(
           '</tr>';
         }).join('');
 
+        var incompleteCount = summary.totalStudents - summary.completeCount;
+        var passRate = summary.completeCount > 0 ? (summary.passedCount / summary.completeCount) * 100 : 0;
+        var failRate = summary.completeCount > 0 ? (summary.failedCount / summary.completeCount) * 100 : 0;
+        var completeList = ranked.filter(function (r) { return r.complete && r.max > 0; });
+        var passedTop = completeList.filter(function (r) { return r.passedAll; });
+        var topSource = (passedTop.length > 0 ? passedTop : completeList).slice(0, 5);
+
+        var radius = 48;
+        var circ = 2 * Math.PI * radius;
+        var donutSegs = [
+          { count: summary.passedCount, color: '#16a34a' },
+          { count: summary.failedCount, color: '#dc2626' },
+          { count: incompleteCount, color: '#d97706' }
+        ];
+        var accLen = 0;
+        var donutCircles = summary.totalStudents > 0 ? donutSegs.filter(function (s) { return s.count > 0; }).map(function (s) {
+          var len = (s.count / summary.totalStudents) * circ;
+          var offset = -accLen;
+          accLen += len;
+          return '<circle cx="64" cy="64" r="' + radius + '" fill="none" stroke="' + s.color + '" stroke-width="14" stroke-dasharray="' + len.toFixed(2) + ' ' + circ.toFixed(2) + '" stroke-dashoffset="' + offset.toFixed(2) + '" />';
+        }).join('') : '';
+
+        var gradeBuckets = [
+          { label: 'ممتاز', color: '#15803d', count: 0 },
+          { label: 'جيد جداً', color: '#173f7b', count: 0 },
+          { label: 'جيد', color: '#0284c7', count: 0 },
+          { label: 'مقبول', color: '#d97706', count: 0 },
+          { label: 'ضعيف', color: '#dc2626', count: 0 }
+        ];
+        completeList.forEach(function (r) {
+          for (var i = 0; i < gradeBuckets.length; i++) {
+            if (gradeBuckets[i].label === r.gradeLabel) { gradeBuckets[i].count += 1; break; }
+          }
+        });
+        var gradeBarsHtml = gradeBuckets.map(function (b) {
+          var pct = completeList.length > 0 ? (b.count / completeList.length) * 100 : 0;
+          var w = b.count > 0 ? Math.max(3, Math.min(100, pct)) : 0;
+          return '<div style="margin-bottom:8px;">' +
+            '<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">' +
+              '<span style="font-weight:700;">' + esc(b.label) + '</span>' +
+              '<span class="num">' + b.count + ' (' + pct.toFixed(1) + '%)</span>' +
+            '</div>' +
+            '<div style="height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;">' +
+              '<div style="height:100%;width:' + w.toFixed(1) + '%;background:' + b.color + ';"></div>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+
+        var topHtml = topSource.length === 0
+          ? '<div style="font-size:13px;color:var(--muted);padding:12px 0;">لا توجد نتائج مكتملة لعرض الأوائل بعد.</div>'
+          : '<div class="table-wrap"><table><thead><tr><th>المركز</th><th class="right">اسم الطالب</th><th>المجموع</th><th>النسبة</th><th>التقدير</th></tr></thead><tbody>' +
+            topSource.map(function (t) {
+              return '<tr>' +
+                '<td class="num" style="font-weight:800;color:var(--navy);">' + (t.rank !== null ? t.rank : '—') + '</td>' +
+                '<td class="right" style="font-weight:700;">' + esc(t.student.name) + '</td>' +
+                '<td class="num">' + t.sum + ' / ' + t.max + '</td>' +
+                '<td class="num" style="font-weight:700;color:var(--navy);">' + t.ratio.toFixed(1) + '%</td>' +
+                '<td>' + esc(t.gradeLabel) + '</td>' +
+              '</tr>';
+            }).join('') +
+            '</tbody></table></div>';
+
+        var analyticsSectionHtml =
+          '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;padding:12px 0;border-top:1px solid var(--border-soft);border-bottom:1px solid var(--border-soft);">' +
+            '<div style="display:flex;align-items:center;gap:14px;">' +
+              '<div style="position:relative;width:128px;height:128px;flex-shrink:0;">' +
+                '<svg viewBox="0 0 128 128" style="width:128px;height:128px;transform:rotate(-90deg);">' +
+                  '<circle cx="64" cy="64" r="' + radius + '" fill="none" stroke="#e2e8f0" stroke-width="14" />' +
+                  donutCircles +
+                '</svg>' +
+                '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">' +
+                  '<strong class="num" style="font-size:18px;color:var(--text);">' + (summary.completeCount > 0 ? passRate.toFixed(1) + '%' : '—') + '</strong>' +
+                  '<span style="font-size:11px;color:var(--muted);">نسبة النجاح</span>' +
+                '</div>' +
+              '</div>' +
+              '<div style="flex:1;font-size:12px;display:flex;flex-direction:column;gap:6px;">' +
+                '<div style="display:flex;justify-content:space-between;"><span style="color:#15803d;font-weight:700;">ناجح:</span><span class="num">' + summary.passedCount + ' (' + (summary.completeCount > 0 ? passRate.toFixed(1) : '0.0') + '%)</span></div>' +
+                '<div style="display:flex;justify-content:space-between;"><span style="color:#b91c1c;font-weight:700;">راسب:</span><span class="num">' + summary.failedCount + ' (' + (summary.completeCount > 0 ? failRate.toFixed(1) : '0.0') + '%)</span></div>' +
+                '<div style="display:flex;justify-content:space-between;"><span style="color:#b45309;font-weight:700;">غير مكتمل:</span><span class="num">' + incompleteCount + '</span></div>' +
+              '</div>' +
+            '</div>' +
+            '<div>' +
+              '<div style="font-size:13px;font-weight:700;color:var(--navy);margin-bottom:8px;">توزيع التقديرات</div>' +
+              gradeBarsHtml +
+            '</div>' +
+          '</div>' +
+          '<div>' +
+            '<h4 style="margin:0 0 8px 0;font-size:14px;color:var(--navy);">ترتيب الأوائل في الصف</h4>' +
+            topHtml +
+          '</div>';
+
         container.innerHTML =
           '<div class="card" style="display:flex;flex-direction:column;gap:14px;">' +
             '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">' +
@@ -1716,6 +1735,7 @@ export function buildOfflineDesktopHtml(
                 '<button type="button" id="print-all-certs-btn" class="btn btn-primary">طباعة كل الشهادات</button>' +
               '</div>' +
             '</div>' +
+            analyticsSectionHtml +
             '<div class="table-wrap"><table><thead><tr>' +
               '<th>الترتيب</th><th class="right">اسم الطالب</th>' +
               subjects.map(function (s) { return '<th>' + esc(s.name) + '</th>'; }).join('') +
@@ -2234,17 +2254,12 @@ export function buildOfflineDesktopHtml(
         document.getElementById('sync-tab-export-btn').onclick = exportSyncJson;
         document.getElementById('import-json-file').onchange = function (e) {
           var file = e.target.files && e.target.files[0];
-          e.target.value = '';
           if (!file) return;
-          if (file.size > 5 * 1024 * 1024) {
-            showToast('حجم الملف أكبر من الحد المسموح (5 ميجابايت).');
-            return;
-          }
           var reader = new FileReader();
           reader.onload = function () {
             try {
               var parsed = JSON.parse(String(reader.result || ''));
-              if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.classes) || !parsed.settings || typeof parsed.settings !== 'object' || Array.isArray(parsed.settings)) {
+              if (!parsed || !Array.isArray(parsed.classes) || !parsed.settings) {
                 showToast('صيغة الملف غير صالحة.');
                 return;
               }
