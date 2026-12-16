@@ -23,6 +23,7 @@ import { PrintViews, type PrintTarget } from './components/PrintViews';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ResultsView } from './components/ResultsView';
 import { ScoreEntryView } from './components/ScoreEntryView';
+import { TeacherScoreEntryView } from './components/TeacherScoreEntryView';
 import {
   cacheAccessTokenFromCredential,
   clearWorkspaceAccessToken,
@@ -168,7 +169,9 @@ export default function App() {
         setOfflineWarning(false);
         setAuthError(null);
         setSession(resolved);
-        if (resolved.status === 'authorized' && resolved.staff.role === 'guide') {
+        if (resolved.status === 'authorized' && resolved.staff.role === 'teacher') {
+          setView('scores');
+        } else if (resolved.status === 'authorized' && resolved.staff.role === 'guide') {
           setView((prev) => (prev === 'admin' ? 'scores' : prev));
         }
       } catch (err) {
@@ -409,29 +412,42 @@ export default function App() {
   }
 
   const isAdmin = session.staff.role === 'admin';
+  const isTeacher = session.staff.role === 'teacher';
   const canManageAcademics = session.staff.role === 'admin' || session.staff.role === 'deputy';
   const roleLabel =
     session.staff.role === 'admin'
       ? 'المدير والمشرف'
       : session.staff.role === 'deputy'
         ? 'وكيل المدرسة'
-        : 'مرشد صف معتمد';
+        : session.staff.role === 'teacher'
+          ? 'معلم مادة'
+          : 'مرشد صف معتمد';
 
-  const navItems: Array<{ id: AppView; label: string; icon: typeof ClipboardPenLine }> = [
-    { id: 'scores', label: 'إدخال الدرجات', icon: ClipboardPenLine },
-    { id: 'results', label: 'كشوف النتائج', icon: BarChart3 },
-    ...(canManageAcademics
-      ? [
-          {
-            id: 'admin' as const,
-            label: isAdmin ? 'لوحة الإدارة' : 'إدارة الصفوف والطلاب',
-            icon: Settings,
-          },
-        ]
-      : []),
-  ];
+  const navItems: Array<{ id: AppView; label: string; icon: typeof ClipboardPenLine }> = isTeacher
+    ? [{ id: 'scores', label: 'رصد درجات المواد', icon: ClipboardPenLine }]
+    : [
+        { id: 'scores', label: 'إدخال الدرجات', icon: ClipboardPenLine },
+        { id: 'results', label: 'كشوف النتائج', icon: BarChart3 },
+        ...(canManageAcademics
+          ? [
+              {
+                id: 'admin' as const,
+                label: isAdmin ? 'لوحة الإدارة' : 'إدارة الصفوف والطلاب',
+                icon: Settings,
+              },
+            ]
+          : []),
+      ];
 
-  const activeView: AppView = !canManageAcademics && view === 'admin' ? 'scores' : view;
+  const activeView: AppView = isTeacher
+    ? 'scores'
+    : !canManageAcademics && view === 'admin'
+      ? 'scores'
+      : view;
+
+  const teacherAssignedSubjects = isTeacher
+    ? subjects.filter((s) => (session.assignedSubjectIdsByClass?.[selectedClassId] || []).includes(s.id))
+    : subjects;
 
   return (
     <>
@@ -486,15 +502,17 @@ export default function App() {
             {/* Zone 3: End Actions */}
             <div className="flex items-center gap-2 shrink-0">
               <PWAInstallButton compact />
-              <button
-                type="button"
-                onClick={() => setOfflineSyncOpen(true)}
-                aria-label="نسخة الكمبيوتر والمزامنة"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-[#173f7b] hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Laptop className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">نسخة الكمبيوتر والمزامنة</span>
-              </button>
+              {!isTeacher && (
+                <button
+                  type="button"
+                  onClick={() => setOfflineSyncOpen(true)}
+                  aria-label="نسخة الكمبيوتر والمزامنة"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-[#173f7b] hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Laptop className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">نسخة الكمبيوتر والمزامنة</span>
+                </button>
+              )}
               {!isAdmin && (
                 <button
                   type="button"
@@ -541,17 +559,19 @@ export default function App() {
                 </button>
               );
             })}
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                setOfflineSyncOpen(true);
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-[#173f7b] hover:bg-slate-100 cursor-pointer"
-            >
-              <Laptop className="w-4 h-4" />
-              <span>نسخة الكمبيوتر والمزامنة</span>
-            </button>
+            {!isTeacher && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setOfflineSyncOpen(true);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-[#173f7b] hover:bg-slate-100 cursor-pointer"
+              >
+                <Laptop className="w-4 h-4" />
+                <span>نسخة الكمبيوتر والمزامنة</span>
+              </button>
+            )}
             {!isAdmin && (
               <button
                 type="button"
@@ -609,10 +629,14 @@ export default function App() {
                       <div className="font-semibold text-slate-900">{selectedClass.name}</div>
                       <div className="text-slate-500">{stageDisplayName(selectedClass.stage)}</div>
                       <div className="font-mono-num">الطلاب: {students.length}</div>
-                      <div className="font-mono-num">المواد: {subjects.length}</div>
                       <div className="font-mono-num">
-                        المرصود مكتمل: {summary.completeCount} / {summary.totalStudents}
+                        {isTeacher ? `موادك: ${teacherAssignedSubjects.length}` : `المواد: ${subjects.length}`}
                       </div>
+                      {!isTeacher && (
+                        <div className="font-mono-num">
+                          المرصود مكتمل: {summary.completeCount} / {summary.totalStudents}
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="text-xs text-slate-500">لا يوجد صف محدد</div>
@@ -627,14 +651,16 @@ export default function App() {
               <div className="text-slate-400 font-mono-num truncate mt-1" dir="ltr">
                 {session.staff.email || session.staff.username}
               </div>
-              <button
-                type="button"
-                onClick={() => setOfflineSyncOpen(true)}
-                className="mt-3 w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-[#173f7b] hover:bg-slate-50 cursor-pointer"
-              >
-                <Laptop className="w-3.5 h-3.5" />
-                <span>نسخة الكمبيوتر والمزامنة</span>
-              </button>
+              {!isTeacher && (
+                <button
+                  type="button"
+                  onClick={() => setOfflineSyncOpen(true)}
+                  className="mt-3 w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-[#173f7b] hover:bg-slate-50 cursor-pointer"
+                >
+                  <Laptop className="w-3.5 h-3.5" />
+                  <span>نسخة الكمبيوتر والمزامنة</span>
+                </button>
+              )}
               {!isAdmin && (
                 <button
                   type="button"
@@ -660,7 +686,7 @@ export default function App() {
                     </label>
                     {classes.length === 0 ? (
                       <div className="text-sm font-medium text-slate-500">لا توجد صفوف متاحة</div>
-                    ) : !canManageAcademics && classes.length === 1 ? (
+                    ) : !canManageAcademics && !isTeacher && classes.length === 1 ? (
                       <div className="text-sm font-bold text-slate-900 py-1.5">{classes[0].name}</div>
                     ) : (
                       <select
@@ -718,18 +744,31 @@ export default function App() {
 
             {/* Active Workspace View */}
             {activeView === 'scores' && (
-              <ScoreEntryView
-                schoolClass={selectedClass}
-                subjects={subjects}
-                students={students}
-                scores={scores}
-                summary={summary}
-                term={term}
-                isTermLocked={isCurrentTermLocked}
-                staff={session.staff}
-                onToast={pushToast}
-                onGoAdmin={canManageAcademics ? () => setView('admin') : null}
-              />
+              isTeacher ? (
+                <TeacherScoreEntryView
+                  schoolClass={selectedClass}
+                  assignedSubjects={teacherAssignedSubjects}
+                  students={students}
+                  scores={scores}
+                  term={term}
+                  isTermLocked={isCurrentTermLocked}
+                  staff={session.staff}
+                  onToast={pushToast}
+                />
+              ) : (
+                <ScoreEntryView
+                  schoolClass={selectedClass}
+                  subjects={subjects}
+                  students={students}
+                  scores={scores}
+                  summary={summary}
+                  term={term}
+                  isTermLocked={isCurrentTermLocked}
+                  staff={session.staff}
+                  onToast={pushToast}
+                  onGoAdmin={canManageAcademics ? () => setView('admin') : null}
+                />
+              )
             )}
 
             {activeView === 'results' && (
@@ -789,15 +828,17 @@ export default function App() {
             onSuccess={() => pushToast('success', 'تم تحديث كلمة السر الخاصة بك بنجاح.')}
           />
         )}
-        <OfflineSyncDialog
-          open={offlineSyncOpen}
-          onClose={() => setOfflineSyncOpen(false)}
-          settings={settings}
-          classes={classes}
-          staff={session.staff}
-          assignedClassIds={session.assignedClassIds}
-          onToast={pushToast}
-        />
+        {!isTeacher && (
+          <OfflineSyncDialog
+            open={offlineSyncOpen}
+            onClose={() => setOfflineSyncOpen(false)}
+            settings={settings}
+            classes={classes}
+            staff={session.staff}
+            assignedClassIds={session.assignedClassIds}
+            onToast={pushToast}
+          />
+        )}
         {isAdmin && (
           <GoogleWorkspaceDialog
             open={workspaceOpen}

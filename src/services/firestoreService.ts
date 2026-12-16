@@ -2,6 +2,7 @@ import { signInAnonymously, signOut, type User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -47,6 +48,28 @@ export function makeSafeId(prefix: string): string {
 
 function cleanText(val: string, maxLen: number): string {
   return val.trim().slice(0, maxLen);
+}
+
+function normalizeAssignedSubjectMap(
+  rawMap: Record<string, string[]> | undefined,
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out;
+  for (const [cid, subIds] of Object.entries(rawMap).slice(0, MAX_LENGTHS.ASSIGNED_CLASSES)) {
+    if (!PATTERNS.ID.test(cid) || cid.length > MAX_LENGTHS.ID) continue;
+    if (!Array.isArray(subIds)) continue;
+    const cleanSubIds = Array.from(
+      new Set(
+        subIds.filter(
+          (sid) => typeof sid === 'string' && PATTERNS.ID.test(sid) && sid.length <= MAX_LENGTHS.ID,
+        ),
+      ),
+    ).slice(0, 50);
+    if (cleanSubIds.length > 0) {
+      out[cid] = cleanSubIds;
+    }
+  }
+  return out;
 }
 
 export function normalizeLoginUsername(username: string): string {
@@ -119,6 +142,7 @@ export async function resolveUserSession(firebaseUser: User): Promise<SessionSta
           active: true,
         },
         assignedClassIds: authData.assignedClassIds || [],
+        assignedSubjectIdsByClass: authData.assignedSubjectIdsByClass || {},
       };
     } catch (error) {
       handleFirestoreError(error, OperationType.GET, `staffAuth/${sessionDoc.credHash}`);
@@ -289,6 +313,7 @@ export async function signInWithStaffCredentials(
       active: true,
     },
     assignedClassIds: authData.assignedClassIds || [],
+    assignedSubjectIdsByClass: authData.assignedSubjectIdsByClass || {},
   };
 }
 
@@ -461,6 +486,25 @@ export function subscribeClassBundle(
     u3();
     u4();
   };
+}
+
+export async function fetchSubjectsForAllClasses(
+  classes: SchoolClass[],
+): Promise<Record<string, Subject[]>> {
+  try {
+    const entries = await Promise.all(
+      classes.map(async (cls) => {
+        const snap = await getDocs(
+          query(collection(db, 'classes', cls.id, 'subjects'), orderBy('order', 'asc'), limit(50)),
+        );
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Subject, 'id'>) }));
+        return [cls.id, list] as const;
+      }),
+    );
+    return Object.fromEntries(entries);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'classes/subjects');
+  }
 }
 
 export function subscribeStaffAccounts(onData: (accounts: StaffAccount[]) => void): Unsubscribe {
@@ -841,13 +885,114 @@ export async function saveStudentTermScore(
   }
 }
 
+export async function saveTeacherSubjectScores(
+  classId: string,
+  term: TermKey,
+  updates: Array<{ studentId: string; subjectValues: Record<string, number | null> }>,
+  allowedSubjectIds: string[],
+  staff: StaffMember,
+  existingScoresMap: Map<string, ScoreRecord>,
+): Promise<number> {
+  if (!PATTERNS.ID.test(classId)) {
+    throw new Error('معرّف الصف غير صالح.');
+  }
+  const allowedSet = new Set(
+    allowedSubjectIds.filter((sid) => PATTERNS.ID.test(sid) && sid.length <= MAX_LENGTHS.ID),
+  );
+  if (allowedSet.size === 0) {
+    throw new Error('لا توجد مواد دراسية مخولة لك في هذا الصف.');
+  }
+
+  const actorName = cleanText(staff.displayName || staff.username || staff.email, MAX_LENGTHS.DISPLAY_NAME);
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+  for (const item of updates) {
+    if (!PATTERNS.ID.test(item.studentId)) continue;
+    const scoreId = `${item.studentId}_${term}`;
+    const existingRecord = existingScoresMap.get(scoreId);
+
+    if (existingRecord) {
+      const patch: Record<string, unknown> = {
+        updatedByUid: staff.uid,
+        updatedByName: actorName,
+        updatedAt: serverTimestamp(),
+      };
+      let changedCount = 0;
+
+      for (const subjId of allowedSet) {
+        if (!Object.prototype.hasOwnProperty.call(item.subjectValues, subjId)) continue;
+        const nextVal = item.subjectValues[subjId];
+        const prevVal = existingRecord.values?.[subjId];
+
+        if (nextVal === null) {
+          if (typeof prevVal === 'number') {
+            patch[`values.${subjId}`] = deleteField();
+            changedCount += 1;
+          }
+        } else {
+          if (typeof nextVal !== 'number' || !Number.isFinite(nextVal) || nextVal < 0 || nextVal > 1000) {
+            throw new Error('توجد درجة غير صالحة (يجب أن تكون بين 0 و 1000).');
+          }
+          if (prevVal !== nextVal) {
+            patch[`values.${subjId}`] = nextVal;
+            changedCount += 1;
+          }
+        }
+      }
+
+      if (changedCount > 0) {
+        ops.push((batch) =>
+          batch.update(doc(db, 'classes', classId, 'scores', scoreId), patch),
+        );
+      }
+    } else {
+      const cleanValues: Record<string, number> = {};
+      for (const subjId of allowedSet) {
+        const nextVal = item.subjectValues[subjId];
+        if (nextVal === null || nextVal === undefined) continue;
+        if (typeof nextVal !== 'number' || !Number.isFinite(nextVal) || nextVal < 0 || nextVal > 1000) {
+          throw new Error('توجد درجة غير صالحة (يجب أن تكون بين 0 و 1000).');
+        }
+        cleanValues[subjId] = nextVal;
+      }
+
+      if (Object.keys(cleanValues).length > 0) {
+        ops.push((batch) =>
+          batch.set(doc(db, 'classes', classId, 'scores', scoreId), {
+            studentId: item.studentId,
+            term,
+            values: cleanValues,
+            notes: '',
+            updatedByUid: staff.uid,
+            updatedByName: actorName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }),
+        );
+      }
+    }
+  }
+
+  try {
+    for (let i = 0; i < ops.length; i += 300) {
+      const batch = writeBatch(db);
+      ops.slice(i, i + 300).forEach((fn) => fn(batch));
+      await batch.commit();
+    }
+    return ops.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `classes/${classId}/scores`);
+  }
+}
+
 export async function saveStaffAccount(
   payload: {
     id?: string;
     username: string;
     displayName: string;
-    role: 'deputy' | 'guide';
+    role: 'deputy' | 'guide' | 'teacher';
     assignedClassIds: string[];
+    assignedSubjectIdsByClass?: Record<string, string[]>;
     passcode?: string;
     active: boolean;
   },
@@ -858,10 +1003,14 @@ export async function saveStaffAccount(
   const username = cleanText(payload.username, MAX_LENGTHS.USERNAME);
   const normalizedUsername = normalizeLoginUsername(username);
   const displayName = cleanText(payload.displayName || username, MAX_LENGTHS.DISPLAY_NAME);
+  const normalizedSubjectMap =
+    payload.role === 'teacher' ? normalizeAssignedSubjectMap(payload.assignedSubjectIdsByClass) : {};
   const assignedClassIds =
-    payload.role === 'guide'
-      ? payload.assignedClassIds.filter((id) => PATTERNS.ID.test(id)).slice(0, MAX_LENGTHS.ASSIGNED_CLASSES)
-      : [];
+    payload.role === 'teacher'
+      ? Object.keys(normalizedSubjectMap)
+      : payload.role === 'guide'
+        ? payload.assignedClassIds.filter((id) => PATTERNS.ID.test(id)).slice(0, MAX_LENGTHS.ASSIGNED_CLASSES)
+        : [];
 
   if (!username) {
     throw new Error('يرجى إدخال اسم الدخول الذي سيستخدمه الموظف.');
@@ -871,6 +1020,9 @@ export async function saveStaffAccount(
   }
   if (payload.role === 'guide' && assignedClassIds.length === 0) {
     throw new Error('يرجى اختيار صف واحد على الأقل لمرشد الصف.');
+  }
+  if (payload.role === 'teacher' && assignedClassIds.length === 0) {
+    throw new Error('يرجى اختيار صف واحد ومادة واحدة على الأقل لمعلم المادة.');
   }
   if (
     existingAccounts.some(
@@ -887,11 +1039,12 @@ export async function saveStaffAccount(
     if (finalPasscode.length < 4 || finalPasscode.length > 64) {
       throw new Error('كلمة السر يجب أن تكون بين 4 و 64 حرفاً أو رقماً.');
     }
-    const accountId = makeSafeId(payload.role === 'deputy' ? 'dep' : 'gde');
+    const accountId = makeSafeId(
+      payload.role === 'deputy' ? 'dep' : payload.role === 'teacher' ? 'tch' : 'gde',
+    );
     const credHash = await computeStaffCredentialHash(username, finalPasscode);
 
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'staffAccounts', accountId), {
+    const accountDoc: Record<string, unknown> = {
       username,
       normalizedUsername,
       displayName,
@@ -902,8 +1055,8 @@ export async function saveStaffAccount(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
       createdBy: adminUid,
-    });
-    batch.set(doc(db, 'staffAuth', credHash), {
+    };
+    const authDoc: Record<string, unknown> = {
       accountId,
       username,
       displayName,
@@ -912,7 +1065,15 @@ export async function saveStaffAccount(
       active: payload.active,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (payload.role === 'teacher') {
+      accountDoc.assignedSubjectIdsByClass = normalizedSubjectMap;
+      authDoc.assignedSubjectIdsByClass = normalizedSubjectMap;
+    }
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'staffAccounts', accountId), accountDoc);
+    batch.set(doc(db, 'staffAuth', credHash), authDoc);
 
     try {
       await batch.commit();
@@ -935,8 +1096,7 @@ export async function saveStaffAccount(
     ? await computeStaffCredentialHash(username, passcodeTrimmed)
     : existingAccount.currentCredHash;
 
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'staffAccounts', existingAccount.id), {
+  const accountUpdate: Record<string, unknown> = {
     username,
     normalizedUsername,
     displayName,
@@ -945,11 +1105,19 @@ export async function saveStaffAccount(
     currentCredHash: newCredHash,
     active: payload.active,
     updatedAt: serverTimestamp(),
-  });
+  };
+  if (payload.role === 'teacher') {
+    accountUpdate.assignedSubjectIdsByClass = normalizedSubjectMap;
+  } else if (existingAccount.assignedSubjectIdsByClass !== undefined) {
+    accountUpdate.assignedSubjectIdsByClass = deleteField();
+  }
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'staffAccounts', existingAccount.id), accountUpdate);
 
   if (newCredHash !== existingAccount.currentCredHash) {
     batch.delete(doc(db, 'staffAuth', existingAccount.currentCredHash));
-    batch.set(doc(db, 'staffAuth', newCredHash), {
+    const newAuthDoc: Record<string, unknown> = {
       accountId: existingAccount.id,
       username,
       displayName,
@@ -958,21 +1126,31 @@ export async function saveStaffAccount(
       active: payload.active,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (payload.role === 'teacher') {
+      newAuthDoc.assignedSubjectIdsByClass = normalizedSubjectMap;
+    }
+    batch.set(doc(db, 'staffAuth', newCredHash), newAuthDoc);
   } else {
     const authRef = doc(db, 'staffAuth', newCredHash);
     const authSnap = await getDoc(authRef);
     if (authSnap.exists()) {
-      batch.update(authRef, {
+      const authUpdate: Record<string, unknown> = {
         username,
         displayName,
         role: payload.role,
         assignedClassIds,
         active: payload.active,
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (payload.role === 'teacher') {
+        authUpdate.assignedSubjectIdsByClass = normalizedSubjectMap;
+      } else if ((authSnap.data() as StaffAuthLookup).assignedSubjectIdsByClass !== undefined) {
+        authUpdate.assignedSubjectIdsByClass = deleteField();
+      }
+      batch.update(authRef, authUpdate);
     } else {
-      batch.set(authRef, {
+      const newAuthDoc: Record<string, unknown> = {
         accountId: existingAccount.id,
         username,
         displayName,
@@ -981,7 +1159,11 @@ export async function saveStaffAccount(
         active: payload.active,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (payload.role === 'teacher') {
+        newAuthDoc.assignedSubjectIdsByClass = normalizedSubjectMap;
+      }
+      batch.set(authRef, newAuthDoc);
     }
   }
 
@@ -1008,8 +1190,8 @@ export async function changeOwnStaffPasscode(
   currentPasscode: string,
   newPasscode: string,
 ): Promise<void> {
-  if (staff.role !== 'deputy' && staff.role !== 'guide') {
-    throw new Error('تغيير كلمة السر من هنا مخصص للوكلاء والمرشدين فقط.');
+  if (staff.role !== 'deputy' && staff.role !== 'guide' && staff.role !== 'teacher') {
+    throw new Error('تغيير كلمة السر من هنا مخصص للوكلاء والمرشدين ومعلمي المواد فقط.');
   }
   if (!staff.accountId || !staff.username) {
     throw new Error('بيانات الحساب غير مكتملة؛ يرجى إعادة تسجيل الدخول.');
@@ -1069,8 +1251,7 @@ export async function changeOwnStaffPasscode(
     throw new Error('بيانات الجلسة غير متطابقة مع الحساب.');
   }
 
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'staffAuth', newCredHash), {
+  const newAuthPayload: Record<string, unknown> = {
     accountId: authData.accountId,
     username: authData.username,
     displayName: authData.displayName,
@@ -1079,7 +1260,13 @@ export async function changeOwnStaffPasscode(
     active: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  });
+  };
+  if (authData.assignedSubjectIdsByClass) {
+    newAuthPayload.assignedSubjectIdsByClass = authData.assignedSubjectIdsByClass;
+  }
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'staffAuth', newCredHash), newAuthPayload);
   batch.delete(doc(db, 'staffAuth', oldCredHash));
   batch.update(doc(db, 'staffAccounts', authData.accountId), {
     currentCredHash: newCredHash,
@@ -1173,6 +1360,7 @@ export async function buildFullSchoolBackup(
         displayName: a.displayName,
         role: a.role,
         assignedClassIds: a.assignedClassIds,
+        ...(a.assignedSubjectIdsByClass ? { assignedSubjectIdsByClass: a.assignedSubjectIdsByClass } : {}),
         currentCredHash: a.currentCredHash,
         active: a.active,
       })),
@@ -1212,7 +1400,7 @@ export async function restoreSchoolBackup(
   try {
     if (payload.staffAccounts && payload.staffAccounts.length > 0) {
       const existingAccSnap = await getDocs(query(collection(db, 'staffAccounts'), limit(200)));
-      const existingAccIds = new Set(existingAccSnap.docs.map((d) => d.id));
+      const existingAccMap = new Map(existingAccSnap.docs.map((d) => [d.id, d.data() as StaffAccount]));
 
       for (const acc of payload.staffAccounts) {
         const accRef = doc(db, 'staffAccounts', acc.id);
@@ -1220,63 +1408,81 @@ export async function restoreSchoolBackup(
         const cleanUser = cleanText(acc.username, MAX_LENGTHS.USERNAME);
         const normUser = normalizeLoginUsername(acc.normalizedUsername || cleanUser);
         const cleanDisplay = cleanText(acc.displayName, MAX_LENGTHS.DISPLAY_NAME);
-        const classIds = (acc.assignedClassIds || []).slice(0, MAX_LENGTHS.ASSIGNED_CLASSES);
+        const normSubjMap =
+          acc.role === 'teacher' ? normalizeAssignedSubjectMap(acc.assignedSubjectIdsByClass) : {};
+        const classIds =
+          acc.role === 'teacher'
+            ? Object.keys(normSubjMap)
+            : (acc.assignedClassIds || []).slice(0, MAX_LENGTHS.ASSIGNED_CLASSES);
 
-        if (existingAccIds.has(acc.id)) {
-          ops.push((batch) =>
-            batch.update(accRef, {
-              username: cleanUser,
-              normalizedUsername: normUser,
-              displayName: cleanDisplay,
-              role: acc.role,
-              assignedClassIds: classIds,
-              currentCredHash: acc.currentCredHash,
-              active: Boolean(acc.active),
-              updatedAt: serverTimestamp(),
-            }),
-          );
+        const prevAcc = existingAccMap.get(acc.id);
+        if (prevAcc) {
+          const accPatch: Record<string, unknown> = {
+            username: cleanUser,
+            normalizedUsername: normUser,
+            displayName: cleanDisplay,
+            role: acc.role,
+            assignedClassIds: classIds,
+            currentCredHash: acc.currentCredHash,
+            active: Boolean(acc.active),
+            updatedAt: serverTimestamp(),
+          };
+          if (acc.role === 'teacher') {
+            accPatch.assignedSubjectIdsByClass = normSubjMap;
+          } else if (prevAcc.assignedSubjectIdsByClass !== undefined) {
+            accPatch.assignedSubjectIdsByClass = deleteField();
+          }
+          ops.push((batch) => batch.update(accRef, accPatch));
         } else {
-          ops.push((batch) =>
-            batch.set(accRef, {
-              username: cleanUser,
-              normalizedUsername: normUser,
-              displayName: cleanDisplay,
-              role: acc.role,
-              assignedClassIds: classIds,
-              currentCredHash: acc.currentCredHash,
-              active: Boolean(acc.active),
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-              createdBy: staff.uid,
-            }),
-          );
+          const accNew: Record<string, unknown> = {
+            username: cleanUser,
+            normalizedUsername: normUser,
+            displayName: cleanDisplay,
+            role: acc.role,
+            assignedClassIds: classIds,
+            currentCredHash: acc.currentCredHash,
+            active: Boolean(acc.active),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+            createdBy: staff.uid,
+          };
+          if (acc.role === 'teacher') {
+            accNew.assignedSubjectIdsByClass = normSubjMap;
+          }
+          ops.push((batch) => batch.set(accRef, accNew));
         }
 
         const existingAuth = await getDoc(authRef);
         if (existingAuth.exists()) {
-          ops.push((batch) =>
-            batch.update(authRef, {
-              username: cleanUser,
-              displayName: cleanDisplay,
-              role: acc.role,
-              assignedClassIds: classIds,
-              active: Boolean(acc.active),
-              updatedAt: serverTimestamp(),
-            }),
-          );
+          const authPatch: Record<string, unknown> = {
+            username: cleanUser,
+            displayName: cleanDisplay,
+            role: acc.role,
+            assignedClassIds: classIds,
+            active: Boolean(acc.active),
+            updatedAt: serverTimestamp(),
+          };
+          if (acc.role === 'teacher') {
+            authPatch.assignedSubjectIdsByClass = normSubjMap;
+          } else if ((existingAuth.data() as StaffAuthLookup).assignedSubjectIdsByClass !== undefined) {
+            authPatch.assignedSubjectIdsByClass = deleteField();
+          }
+          ops.push((batch) => batch.update(authRef, authPatch));
         } else {
-          ops.push((batch) =>
-            batch.set(authRef, {
-              accountId: acc.id,
-              username: cleanUser,
-              displayName: cleanDisplay,
-              role: acc.role,
-              assignedClassIds: classIds,
-              active: Boolean(acc.active),
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            }),
-          );
+          const authNew: Record<string, unknown> = {
+            accountId: acc.id,
+            username: cleanUser,
+            displayName: cleanDisplay,
+            role: acc.role,
+            assignedClassIds: classIds,
+            active: Boolean(acc.active),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          if (acc.role === 'teacher') {
+            authNew.assignedSubjectIdsByClass = normSubjMap;
+          }
+          ops.push((batch) => batch.set(authRef, authNew));
         }
       }
     }
@@ -1519,6 +1725,9 @@ export async function syncOfflinePackageToFirestore(
   assignedClassIds: string[],
   existingClasses: SchoolClass[],
 ): Promise<OfflineSyncResult> {
+  if (staff.role === 'teacher') {
+    throw new Error('المزامنة عبر نسخة الكمبيوتر غير متاحة لحساب معلم المادة.');
+  }
   const canManageAcademics = staff.role === 'admin' || staff.role === 'deputy';
   const actorName = cleanText(
     staff.displayName || staff.username || staff.email || 'مستخدم',

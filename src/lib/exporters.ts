@@ -418,14 +418,41 @@ export function validateBackupPayload(raw: unknown): { valid: true; data: School
         typeof item.displayName !== 'string' ||
         item.displayName.trim().length === 0 ||
         item.displayName.length > MAX_LENGTHS.DISPLAY_NAME ||
-        (item.role !== 'deputy' && item.role !== 'guide') ||
+        (item.role !== 'deputy' && item.role !== 'guide' && item.role !== 'teacher') ||
         typeof item.currentCredHash !== 'string' ||
         !PATTERNS.SHA256.test(item.currentCredHash) ||
         !Array.isArray(item.assignedClassIds) ||
         item.assignedClassIds.length > MAX_LENGTHS.ASSIGNED_CLASSES ||
         !item.assignedClassIds.every((cid) => typeof cid === 'string' && PATTERNS.ID.test(cid) && cid.length <= MAX_LENGTHS.ID)
       ) {
-        return { valid: false, error: 'يوجد سجل وكيل أو مرشد غير صالح في الملف.' };
+        return { valid: false, error: 'يوجد سجل موظف غير صالح في الملف.' };
+      }
+
+      if (item.assignedSubjectIdsByClass !== undefined) {
+        if (
+          !item.assignedSubjectIdsByClass ||
+          typeof item.assignedSubjectIdsByClass !== 'object' ||
+          Array.isArray(item.assignedSubjectIdsByClass)
+        ) {
+          return { valid: false, error: 'توزيع المواد لأحد المعلمين غير صالح في الملف.' };
+        }
+        const mapEntries = Object.entries(item.assignedSubjectIdsByClass as Record<string, unknown>);
+        if (mapEntries.length > MAX_LENGTHS.ASSIGNED_CLASSES) {
+          return { valid: false, error: 'عدد الصفوف المسندة لأحد المعلمين يتجاوز الحد المسموح.' };
+        }
+        for (const [cid, subIds] of mapEntries) {
+          if (
+            !PATTERNS.ID.test(cid) ||
+            cid.length > MAX_LENGTHS.ID ||
+            !Array.isArray(subIds) ||
+            subIds.length > 50 ||
+            !subIds.every((sid) => typeof sid === 'string' && PATTERNS.ID.test(sid) && sid.length <= MAX_LENGTHS.ID)
+          ) {
+            return { valid: false, error: 'توزيع المواد لأحد المعلمين غير صالح في الملف.' };
+          }
+        }
+      } else if (item.role === 'teacher') {
+        return { valid: false, error: 'سجل معلم المادة يفتقد توزيع المواد الدراسية في الملف.' };
       }
     }
   }

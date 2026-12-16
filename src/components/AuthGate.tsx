@@ -124,7 +124,7 @@ export function AuthGate({
           ? 'قام المشرف بتحديث بيانات الدخول أو كلمة السر الخاصة بك. يرجى تسجيل الدخول مجدداً بالاسم وكلمة السر الجديدة.'
           : session.reason === 'unverified'
             ? 'يرجى استخدام حساب Google موثق البريد الإلكتروني للمتابعة.'
-            : 'الدخول عبر Google مخصص لحساب المدير والمشرف فقط. إذا كنت وكيلاً أو مرشد صف، اضغط «تبديل الحساب» ثم اختر تبويب دخول الوكيل والمرشد بالاسم وكلمة السر.';
+            : 'الدخول عبر Google مخصص لحساب المدير والمشرف فقط. إذا كنت وكيلاً أو مرشد صف أو معلم مادة، اضغط «تبديل الحساب» ثم اختر تبويب الدخول بالاسم وكلمة السر.';
 
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
@@ -222,7 +222,7 @@ export function AuthGate({
               }`}
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span>الوكيل / المرشد</span>
+              <span>الوكيل / المرشد / المعلم</span>
             </button>
           </div>
 
@@ -314,14 +314,14 @@ export function AuthGate({
                 className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#173f7b] text-white text-sm font-semibold hover:bg-[#133364] transition-colors cursor-pointer disabled:opacity-60"
               >
                 <LogIn className="w-4 h-4" />
-                <span>{authBusy ? 'جاري تسجيل الدخول...' : 'دخول الوكيل / المرشد'}</span>
+                <span>{authBusy ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول'}</span>
               </button>
             </form>
           )}
 
           <div className="mt-6 pt-4 border-t border-slate-100 space-y-3">
             <p className="text-xs text-slate-500 leading-relaxed">
-              يدخل المدير بالإيميل لإدارة النظام، بينما يدخل الوكيل والمرشد بالاسم وكلمة السر المعتمدة مع إمكانية تعديل كلمة السر من داخل الحساب.
+              يدخل المدير بالإيميل لإدارة النظام، بينما يدخل الوكيل والمرشد ومعلم المادة بالاسم وكلمة السر المعتمدة مع إمكانية تعديل كلمة السر من داخل الحساب.
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <button

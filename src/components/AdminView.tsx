@@ -27,6 +27,7 @@ import {
   deleteStaffAccount,
   deleteStudentAndScores,
   deleteSubjectAndCleanScores,
+  fetchSubjectsForAllClasses,
   logAuditEvent,
   restoreSchoolBackup,
   saveSchoolSettings,
@@ -79,6 +80,7 @@ function formatAuditTimestamp(raw: unknown): string {
 function roleDisplayName(role: StaffMember['role']): string {
   if (role === 'admin') return 'المدير';
   if (role === 'deputy') return 'الوكيل';
+  if (role === 'teacher') return 'معلم مادة';
   return 'المرشد';
 }
 
@@ -142,15 +144,18 @@ export function AdminView({
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
   const [editingStudentName, setEditingStudentName] = useState('');
 
-  // Staff account form (Deputy / Class Guide)
+  // Staff account form (Deputy / Class Guide / Subject Teacher)
   const [accountEditId, setAccountEditId] = useState<string | null>(null);
   const [accountUsername, setAccountUsername] = useState('');
   const [accountDisplayName, setAccountDisplayName] = useState('');
-  const [accountRole, setAccountRole] = useState<'deputy' | 'guide'>('guide');
+  const [accountRole, setAccountRole] = useState<'deputy' | 'guide' | 'teacher'>('guide');
   const [accountPasscode, setAccountPasscode] = useState<string>(DEFAULT_STAFF_PASSCODE);
   const [showPasscode, setShowPasscode] = useState(false);
   const [accountClasses, setAccountClasses] = useState<string[]>([]);
+  const [accountSubjectMap, setAccountSubjectMap] = useState<Record<string, string[]>>({});
   const [accountActive, setAccountActive] = useState(true);
+  const [classSubjectsMap, setClassSubjectsMap] = useState<Record<string, Subject[]>>({});
+  const [loadingClassSubjects, setLoadingClassSubjects] = useState(false);
 
   // School settings form
   const [settingsDraft, setSettingsDraft] = useState<SchoolSettings>(settings);
@@ -164,6 +169,23 @@ export function AdminView({
       middleOfficeLine: settings.middleOfficeLine || DEFAULT_SCHOOL_SETTINGS.middleOfficeLine,
     });
   }, [settings]);
+
+  useEffect(() => {
+    if (!isAdmin || tab !== 'staff' || classes.length === 0) return;
+    let active = true;
+    setLoadingClassSubjects(true);
+    fetchSubjectsForAllClasses(classes)
+      .then((map) => {
+        if (active) setClassSubjectsMap(map);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingClassSubjects(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAdmin, tab, classes]);
 
   async function handleSeedStarter() {
     setBusy(true);
@@ -435,7 +457,24 @@ export function AdminView({
     setAccountRole('guide');
     setAccountPasscode(DEFAULT_STAFF_PASSCODE);
     setAccountClasses([]);
+    setAccountSubjectMap({});
     setAccountActive(true);
+  }
+
+  function toggleTeacherSubject(classId: string, subjectId: string, checked: boolean) {
+    setAccountSubjectMap((prev) => {
+      const current = prev[classId] || [];
+      const nextList = checked
+        ? Array.from(new Set([...current, subjectId]))
+        : current.filter((id) => id !== subjectId);
+      const next = { ...prev };
+      if (nextList.length > 0) {
+        next[classId] = nextList;
+      } else {
+        delete next[classId];
+      }
+      return next;
+    });
   }
 
   async function handleSaveStaffAccount(e: React.FormEvent) {
@@ -452,6 +491,7 @@ export function AdminView({
           displayName: accountDisplayName,
           role: accountRole,
           assignedClassIds: accountClasses,
+          assignedSubjectIdsByClass: accountRole === 'teacher' ? accountSubjectMap : undefined,
           passcode: accountPasscode,
           active: accountActive,
         },
@@ -462,7 +502,7 @@ export function AdminView({
       void logAuditEvent(
         staff,
         accountEditId ? 'تعديل حساب موظف' : 'إضافة حساب موظف',
-        `${accountDisplayName || accountUsername} (${accountRole === 'deputy' ? 'وكيل' : 'مرشد'})`,
+        `${accountDisplayName || accountUsername} (${roleDisplayName(accountRole)})`,
       );
       resetAccountForm();
       onToast('success', 'تم حفظ بيانات الدخول والصلاحيات بنجاح.');
@@ -480,6 +520,7 @@ export function AdminView({
     setAccountRole(acc.role);
     setAccountPasscode('');
     setAccountClasses(acc.assignedClassIds || []);
+    setAccountSubjectMap(acc.assignedSubjectIdsByClass || {});
     setAccountActive(acc.active);
   }
 
@@ -585,7 +626,7 @@ export function AdminView({
           {(
             [
               ['academic', 'الصفوف والمواد والطلاب'],
-              ['staff', 'الوكلاء والمرشدون وكلمات السر'],
+              ['staff', 'الوكلاء والمرشدون والمعلمون'],
               ['settings', 'إعدادات المدرسة والنسخ الاحتياطي'],
               ['logs', 'سجل التعديلات'],
             ] as const
@@ -1208,7 +1249,7 @@ export function AdminView({
           >
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                {accountEditId ? 'تعديل حساب وكيل / مرشد' : 'إضافة وكيل أو مرشد صف'}
+                {accountEditId ? 'تعديل حساب موظف' : 'إضافة وكيل أو مرشد أو معلم مادة'}
               </h2>
               <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                 حدّد الاسم الذي يدخل به الموظف وكلمة السر (الافتراضية <span className="font-mono-num font-semibold">1234</span> ويمكنك تغييرها في أي وقت).
@@ -1217,11 +1258,11 @@ export function AdminView({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">الدور والصلاحية</label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setAccountRole('deputy')}
-                  className={`px-3 py-2 rounded-lg border text-xs font-semibold text-center cursor-pointer transition-colors ${
+                  className={`px-2.5 py-2 rounded-lg border text-xs font-semibold text-center cursor-pointer transition-colors ${
                     accountRole === 'deputy'
                       ? 'bg-[#173f7b] text-white border-[#173f7b]'
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -1232,7 +1273,7 @@ export function AdminView({
                 <button
                   type="button"
                   onClick={() => setAccountRole('guide')}
-                  className={`px-3 py-2 rounded-lg border text-xs font-semibold text-center cursor-pointer transition-colors ${
+                  className={`px-2.5 py-2 rounded-lg border text-xs font-semibold text-center cursor-pointer transition-colors ${
                     accountRole === 'guide'
                       ? 'bg-[#173f7b] text-white border-[#173f7b]'
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -1240,11 +1281,24 @@ export function AdminView({
                 >
                   مرشد صف
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setAccountRole('teacher')}
+                  className={`px-2.5 py-2 rounded-lg border text-xs font-semibold text-center cursor-pointer transition-colors ${
+                    accountRole === 'teacher'
+                      ? 'bg-[#173f7b] text-white border-[#173f7b]'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  معلم مادة
+                </button>
               </div>
               <p className="text-[11px] text-slate-500 mt-1.5">
                 {accountRole === 'deputy'
                   ? 'صلاحيات الوكيل: إدارة الصفوف والمواد والطلاب ورصد الدرجات وطباعة وتصدير جميع الصفوف.'
-                  : 'صلاحيات المرشد: إضافة وتعديل أسماء الطلاب ورصد الدرجات والملاحظات واستعراض نتائج الصفوف المسندة إليه فقط.'}
+                  : accountRole === 'teacher'
+                    ? 'صلاحيات معلم المادة: واجهة مبسطة لاختيار الصف وإدخال درجات المواد المسندة إليه فقط.'
+                    : 'صلاحيات المرشد: إضافة وتعديل أسماء الطلاب ورصد الدرجات والملاحظات واستعراض نتائج الصفوف المسندة إليه فقط.'}
               </p>
             </div>
 
@@ -1257,7 +1311,7 @@ export function AdminView({
                 maxLength={MAX_LENGTHS.USERNAME}
                 value={accountUsername}
                 onChange={(e) => setAccountUsername(e.target.value)}
-                placeholder="مثال: الوكيل أو مرشد الصف الأول"
+                placeholder="مثال: أ. محمد أو معلم الرياضيات"
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
               />
             </div>
@@ -1348,6 +1402,61 @@ export function AdminView({
               </div>
             )}
 
+            {accountRole === 'teacher' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-2">
+                  الصفوف والمواد التي يدرّسها المعلم
+                </label>
+                {classes.length === 0 ? (
+                  <div className="text-xs text-slate-500">أضف صفوفاً ومواداً أولاً لتحديد مواد المعلم.</div>
+                ) : loadingClassSubjects ? (
+                  <div className="text-xs text-slate-500 border border-slate-200 rounded-lg p-3">
+                    جاري تحميل مواد الصفوف...
+                  </div>
+                ) : (
+                  <div className="space-y-3 max-h-64 overflow-y-auto border border-slate-200 rounded-lg p-3">
+                    {classes.map((cls) => {
+                      const clsSubjects = classSubjectsMap[cls.id] || [];
+                      const selectedForCls = accountSubjectMap[cls.id] || [];
+                      return (
+                        <div key={cls.id} className="pb-2.5 last:pb-0 border-b last:border-b-0 border-slate-100">
+                          <div className="text-xs font-bold text-slate-900 mb-1.5">
+                            {cls.name}{' '}
+                            <span className="font-normal text-slate-500">({stageDisplayName(cls.stage)})</span>
+                          </div>
+                          {clsSubjects.length === 0 ? (
+                            <div className="text-[11px] text-slate-400">لا توجد مواد مضافة في هذا الصف.</div>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {clsSubjects.map((subj) => {
+                                const isChecked = selectedForCls.includes(subj.id);
+                                return (
+                                  <label
+                                    key={subj.id}
+                                    className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      onChange={(e) =>
+                                        toggleTeacherSubject(cls.id, subj.id, e.target.checked)
+                                      }
+                                      className="rounded border-slate-300 text-[#173f7b]"
+                                    />
+                                    <span className="truncate">{subj.name}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
               <input
                 type="checkbox"
@@ -1379,7 +1488,7 @@ export function AdminView({
 
           <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5">
             <h2 className="text-base font-bold text-slate-900 mb-4">
-              حسابات الوكلاء والمرشدين ({staffAccounts.length})
+              حسابات الكادر التدريسي والإداري ({staffAccounts.length})
             </h2>
             <div className="overflow-x-auto border border-slate-200 rounded-lg">
               <table className="w-full text-sm border-collapse text-right">
@@ -1396,17 +1505,31 @@ export function AdminView({
                   {staffAccounts.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-8 text-center text-xs text-slate-500">
-                        لم يتم إضافة وكيل أو مرشد صف حتى الآن.
+                        لم يتم إضافة وكيل أو مرشد صف أو معلم مادة حتى الآن.
                       </td>
                     </tr>
                   ) : (
                     staffAccounts.map((acc) => {
-                      const scopeText =
-                        acc.role === 'deputy'
-                          ? 'جميع الصفوف (صلاحيات وكيل)'
-                          : acc.assignedClassIds
-                              .map((id) => classes.find((c) => c.id === id)?.name || id)
-                              .join(' · ') || '—';
+                      let scopeText = '—';
+                      if (acc.role === 'deputy') {
+                        scopeText = 'جميع الصفوف (صلاحيات وكيل)';
+                      } else if (acc.role === 'teacher') {
+                        const subjMap = acc.assignedSubjectIdsByClass || {};
+                        const parts = Object.entries(subjMap).map(([cid, subIds]) => {
+                          const clsName = classes.find((c) => c.id === cid)?.name || cid;
+                          const clsSubjs = classSubjectsMap[cid] || [];
+                          const subjNames = subIds.map(
+                            (sid) => clsSubjs.find((s) => s.id === sid)?.name || sid,
+                          );
+                          return `${clsName}: ${subjNames.join('، ')}`;
+                        });
+                        scopeText = parts.join(' | ') || '—';
+                      } else {
+                        scopeText =
+                          acc.assignedClassIds
+                            .map((id) => classes.find((c) => c.id === id)?.name || id)
+                            .join(' · ') || '—';
+                      }
 
                       return (
                         <tr key={acc.id}>
@@ -1416,8 +1539,8 @@ export function AdminView({
                               اسم الدخول: <span className="font-semibold text-slate-700">{acc.username}</span>
                             </div>
                           </td>
-                          <td className="py-2.5 px-3 text-xs font-semibold text-slate-800">
-                            {acc.role === 'deputy' ? 'وكيل' : 'مرشد صف'}
+                          <td className="py-2.5 px-3 text-xs font-semibold text-slate-800 whitespace-nowrap">
+                            {roleDisplayName(acc.role)}
                           </td>
                           <td className="py-2.5 px-3 text-xs text-slate-700">{scopeText}</td>
                           <td className="py-2.5 px-3 text-center text-xs font-semibold">

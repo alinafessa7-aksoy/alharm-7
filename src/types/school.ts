@@ -2,7 +2,7 @@ export type TermKey = 'first' | 'last';
 
 export type SchoolStage = 'primary' | 'middle';
 
-export type StaffRole = 'admin' | 'deputy' | 'guide';
+export type StaffRole = 'admin' | 'deputy' | 'guide' | 'teacher';
 
 export type AppView = 'scores' | 'results' | 'admin';
 
@@ -72,8 +72,9 @@ export interface StaffAccount {
   username: string;
   normalizedUsername: string;
   displayName: string;
-  role: 'deputy' | 'guide';
+  role: 'deputy' | 'guide' | 'teacher';
   assignedClassIds: string[];
+  assignedSubjectIdsByClass?: Record<string, string[]>;
   currentCredHash: string;
   active: boolean;
   createdAt?: unknown;
@@ -85,8 +86,9 @@ export interface StaffAuthLookup {
   accountId: string;
   username: string;
   displayName: string;
-  role: 'deputy' | 'guide';
+  role: 'deputy' | 'guide' | 'teacher';
   assignedClassIds: string[];
+  assignedSubjectIdsByClass?: Record<string, string[]>;
   active: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -98,7 +100,7 @@ export interface StaffSession {
   credHash: string;
   username: string;
   displayName: string;
-  role: 'deputy' | 'guide';
+  role: 'deputy' | 'guide' | 'teacher';
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -231,6 +233,7 @@ export type SessionState =
       status: 'authorized';
       staff: StaffMember;
       assignedClassIds: string[];
+      assignedSubjectIdsByClass?: Record<string, string[]>;
     };
 
 export interface BackupClassBundle {
@@ -255,8 +258,9 @@ export interface BackupStaffAccount {
   username: string;
   normalizedUsername: string;
   displayName: string;
-  role: 'deputy' | 'guide';
+  role: 'deputy' | 'guide' | 'teacher';
   assignedClassIds: string[];
+  assignedSubjectIdsByClass?: Record<string, string[]>;
   currentCredHash: string;
   active: boolean;
 }
