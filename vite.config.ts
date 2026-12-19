@@ -12,7 +12,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'school-logo.png'],
+        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'school-logo.png', 'school-logo-circle.png'],
         manifest: {
           id: '/',
           name: 'نظام نتائج مدرسة الحرم المكي',

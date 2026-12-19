@@ -851,6 +851,7 @@ export default function App() {
                 subjects={subjects}
                 summary={summary}
                 term={term}
+                termLock={termLocks[term]}
                 isTermLocked={isCurrentTermLocked}
                 settings={settings}
                 staff={session.staff}

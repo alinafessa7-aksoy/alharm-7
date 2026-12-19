@@ -26,6 +26,7 @@ import type {
   StaffMember,
   Subject,
   TermKey,
+  TermLock,
 } from '../types/school';
 import { ResultsAnalyticsSection } from './ResultsAnalyticsSection';
 
@@ -37,6 +38,7 @@ export function ResultsView({
   subjects,
   summary,
   term,
+  termLock,
   isTermLocked,
   settings,
   staff,
@@ -51,6 +53,7 @@ export function ResultsView({
   subjects: Subject[];
   summary: ClassTermSummary;
   term: TermKey;
+  termLock?: TermLock | null;
   isTermLocked: boolean;
   settings: SchoolSettings;
   staff: StaffMember;
@@ -140,7 +143,14 @@ export function ResultsView({
     setPdfBusy(true);
     onToast('info', 'جاري تجهيز ملف PDF لجميع الشهادات...');
     try {
-      await exportAllCertificatesPdf(gradedResults, schoolClass, term, settings, guideName);
+      await exportAllCertificatesPdf(
+        gradedResults,
+        schoolClass,
+        term,
+        settings,
+        guideName,
+        termLock,
+      );
       onToast('success', 'تم تنزيل ملف PDF لجميع الشهادات بنجاح.');
     } catch {
       onToast('error', 'تعذر إنشاء ملف PDF؛ يمكنك استخدام خيار الطباعة.');
@@ -169,7 +179,7 @@ export function ResultsView({
     if (!item) return;
     setPdfBusy(true);
     try {
-      await exportStudentCertificatePdf(item, schoolClass, term, settings, guideName);
+      await exportStudentCertificatePdf(item, schoolClass, term, settings, guideName, termLock);
       onToast('success', `تم تنزيل نتيجة "${item.student.name}" بصيغة PDF.`);
     } catch {
       onToast('error', 'تعذر إنشاء ملف PDF.');

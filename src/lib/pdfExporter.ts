@@ -8,6 +8,7 @@ import type {
   SchoolSettings,
   Subject,
   TermKey,
+  TermLock,
 } from '../types/school';
 
 function escapeHtml(value: string | number | null | undefined): string {
@@ -29,106 +30,291 @@ function escapeHtml(value: string | number | null | undefined): string {
   });
 }
 
-function buildStudentCertificateHtml(
+function formatApprovalDate(termLock?: TermLock | null): string {
+  let dateObj: Date | null = null;
+  if (termLock?.locked && termLock.updatedAt) {
+    const raw = termLock.updatedAt as { toDate?: () => Date; seconds?: number };
+    if (typeof raw.toDate === 'function') {
+      dateObj = raw.toDate();
+    } else if (typeof raw.seconds === 'number') {
+      dateObj = new Date(raw.seconds * 1000);
+    } else if (raw instanceof Date) {
+      dateObj = raw;
+    }
+  }
+  const d = dateObj && !Number.isNaN(dateObj.getTime()) ? dateObj : new Date();
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const year = d.getFullYear();
+  return `${day} / ${month} / ${year}م`;
+}
+
+function resolveCalendarYearLabel(academicYear: string, termLock?: TermLock | null): string {
+  const matches = academicYear.match(/\d{4}/g);
+  if (matches && matches.length > 0) {
+    return `${matches[matches.length - 1]}م`;
+  }
+  if (termLock?.locked && termLock.updatedAt) {
+    const raw = termLock.updatedAt as { toDate?: () => Date; seconds?: number };
+    const d =
+      typeof raw.toDate === 'function'
+        ? raw.toDate()
+        : typeof raw.seconds === 'number'
+          ? new Date(raw.seconds * 1000)
+          : raw instanceof Date
+            ? raw
+            : null;
+    if (d && !Number.isNaN(d.getTime())) {
+      return `${d.getFullYear()}م`;
+    }
+  }
+  return `${new Date().getFullYear()}م`;
+}
+
+function buildStudentCertificatePagesHtml(
   item: ComputedStudentResult,
   schoolClass: SchoolClass,
   term: TermKey,
   settings: SchoolSettings,
   guideName?: string,
-): string {
+  termLock?: TermLock | null,
+): [string, string] {
   const header = resolveHeaderForClass(settings, schoolClass);
   const termLabel = termDisplayName(term);
   const totalPass = item.rows.reduce((acc, r) => acc + r.passMark, 0);
-  const logoUrl = `${window.location.origin}/school-logo.png`;
+  const logoUrl = `${window.location.origin}/school-logo-circle.png`;
+  const approvalDateText = formatApprovalDate(termLock);
+  const yearLabel = resolveCalendarYearLabel(settings.academicYear, termLock);
+  const subjectCount = item.rows.length;
+
+  const cellPadY =
+    subjectCount >= 13 ? '5px' : subjectCount >= 10 ? '7.5px' : subjectCount >= 7 ? '10px' : '13px';
+  const rowFontSize = subjectCount >= 13 ? '11.5px' : '13px';
 
   const rowsHtml = item.rows
-    .map(
-      (r) => `
-      <tr>
-        <td style="border:1px solid #c6ad72;padding:8px 10px;font-weight:600;text-align:right;">${escapeHtml(r.subjectName)}</td>
-        <td style="border:1px solid #c6ad72;padding:8px 10px;">${escapeHtml(r.max)}</td>
-        <td style="border:1px solid #c6ad72;padding:8px 10px;">${escapeHtml(r.passMark)}</td>
-        <td style="border:1px solid #c6ad72;padding:8px 10px;font-weight:bold;">${r.score !== null ? escapeHtml(r.score) : '—'}</td>
+    .map((r, idx) => {
+      const isEven = idx % 2 === 1;
+      const isLast = idx === item.rows.length - 1;
+      const borderBottom = isLast ? 'none' : '1.5px solid #000000';
+      const rowBg = isEven ? 'rgba(211,220,232,0.56)' : 'rgba(255,255,255,0.72)';
+      const scoreColor = r.score !== null && !r.passedSubject ? '#b91c1c' : '#000000';
+      return `
+      <tr style="background:${rowBg};">
+        <td style="padding:${cellPadY} 8px;font-weight:bold;color:#000000;border-left:1.5px solid #000000;border-bottom:${borderBottom};">${escapeHtml(r.subjectName)}</td>
+        <td style="padding:${cellPadY} 6px;font-weight:600;color:#000000;border-left:1.5px solid #000000;border-bottom:${borderBottom};">${escapeHtml(r.max)}</td>
+        <td style="padding:${cellPadY} 6px;font-weight:600;color:#000000;border-left:1.5px solid #000000;border-bottom:${borderBottom};">${escapeHtml(r.passMark)}</td>
+        <td style="padding:${cellPadY} 6px;font-weight:bold;color:${scoreColor};border-bottom:${borderBottom};">${r.score !== null ? escapeHtml(r.score) : '—'}</td>
       </tr>
-    `,
-    )
+    `;
+    })
+    .join('');
+
+  const statusTone =
+    item.statusKind === 'pass' ? '#065f46' : item.statusKind === 'fail' ? '#991b1b' : '#111111';
+
+  const metricStrip = (label: string, value: string, color = '#0f172a') => `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;background:#b9bdc3;border-radius:5px;padding:7px 9px;font-size:11.5px;font-weight:bold;color:#000000;">
+      <span style="flex-shrink:0;">${escapeHtml(label)}</span>
+      <span style="flex:1;text-align:center;border-bottom:1px dotted #374151;padding-bottom:2px;color:${color};">${escapeHtml(value)}</span>
+    </div>
+  `;
+
+  const emptyNoteLines = Array.from({ length: 10 })
+    .map(() => `<div style="border-bottom:1px dotted #4b5563;height:18px;margin-bottom:6px;"></div>`)
     .join('');
 
   const notesHtml = item.notes
-    ? `<div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;min-height:56px;font-size:12px;line-height:1.7;">${escapeHtml(item.notes)}</div>`
-    : `<div style="height:28px;border-bottom:1px dotted #64748b;"></div><div style="height:28px;border-bottom:1px dotted #64748b;"></div>`;
+    ? `<div style="font-size:11.5px;line-height:1.9;color:#111827;white-space:pre-wrap;word-break:break-word;">${escapeHtml(item.notes)}</div>`
+    : `<div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;padding-top:4px;">${emptyNoteLines}</div>`;
 
-  return `
-    <div class="pdf-page" style="width:794px;padding:34px 38px;background:#ffffff;color:#111827;font-family:Tahoma,Arial,sans-serif;direction:rtl;box-sizing:border-box;">
-      <div style="direction:ltr;display:grid;grid-template-columns:148px 1fr;gap:14px;align-items:center;border-bottom:4px double #b38b24;padding-bottom:12px;margin-bottom:12px;">
-        <img src="${escapeHtml(logoUrl)}" alt="شعار المدرسة" style="width:140px;height:140px;object-fit:contain;" />
-        <div style="direction:rtl;text-align:center;font-weight:bold;line-height:1.7;">
-          <div style="font-size:14px;">بسم الله الرحمن الرحيم</div>
-          <div style="font-size:12px;">${escapeHtml(header.ministryLine)}</div>
-          <div style="font-size:12px;">${escapeHtml(header.localityLine)}</div>
-          <div style="font-size:12px;">${escapeHtml(header.officeLine)}</div>
-          <div style="font-size:18px;color:#173f7b;margin-top:2px;">${escapeHtml(header.schoolName)}</div>
-          <div style="font-size:14px;">نتيجة ${escapeHtml(termLabel)}</div>
-        </div>
-      </div>
+  const page1 = `
+    <div class="pdf-page" style="width:794px;height:1122px;padding:20px;background:#ffffff;color:#111111;font-family:Tahoma,Arial,sans-serif;direction:rtl;box-sizing:border-box;">
+      <div style="width:100%;height:100%;border:3px solid #111111;padding:3.5px;box-sizing:border-box;">
+        <div style="width:100%;height:100%;border:2px solid #9ca3af;padding:12px 16px 10px 16px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;background:#ffffff;">
+          <div>
+            <div style="display:grid;grid-template-columns:104px 1fr 104px;gap:8px;align-items:start;direction:rtl;">
+              <div style="display:flex;justify-content:center;padding-top:2px;">
+                <img src="${escapeHtml(logoUrl)}" alt="شعار المدرسة" style="width:98px;height:98px;object-fit:contain;" />
+              </div>
+              <div style="text-align:center;line-height:1.5;color:#111111;padding-top:2px;">
+                <div style="font-size:14px;font-weight:bold;">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>
+                <div style="font-size:12.5px;font-weight:600;margin-top:2px;">﴿ وقل ربي زدني علماً ﴾</div>
+                <div style="font-size:12px;font-weight:500;margin-top:2px;">${escapeHtml(header.ministryLine)}</div>
+                <div style="font-size:12px;font-weight:500;">${escapeHtml(header.localityLine)}</div>
+                <div style="font-size:12px;font-weight:500;">${escapeHtml(header.officeLine)}</div>
+                <div style="margin-top:4px;">
+                  <span style="display:inline-block;font-size:17.5px;font-weight:800;color:#000000;border-bottom:2px solid #000000;padding:0 4px 2px 4px;">${escapeHtml(header.schoolName)}</span>
+                </div>
+                <div style="font-size:13.5px;font-weight:bold;margin-top:6px;color:#111111;">
+                  نتيجة ${escapeHtml(termLabel)} ${escapeHtml(settings.academicYear)}
+                </div>
+              </div>
+              <div style="display:flex;justify-content:center;padding-top:2px;">
+                <img src="${escapeHtml(logoUrl)}" alt="شعار المدرسة" style="width:98px;height:98px;object-fit:contain;" />
+              </div>
+            </div>
 
-      <div style="text-align:center;font-size:13px;font-weight:600;margin:8px 0;">
-        الصف: ${escapeHtml(schoolClass.name)} &nbsp;|&nbsp; العام الدراسي: ${escapeHtml(settings.academicYear)} &nbsp;|&nbsp; ${escapeHtml(termLabel)}
-      </div>
+            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:24px;margin:10px 0 12px 0;padding:0 4px 0 18px;font-size:13.5px;font-weight:bold;color:#000000;">
+              <div style="display:flex;align-items:baseline;gap:6px;flex:1;min-width:0;">
+                <span style="flex-shrink:0;">الإسم :</span>
+                <span style="flex:1;border-bottom:1px dotted #4b5563;padding:0 6px 2px 6px;font-size:14px;color:#0f2b48;">${escapeHtml(item.student.name)}</span>
+              </div>
+              <div style="flex-shrink:0;display:flex;align-items:baseline;gap:6px;">
+                <span>الصف:</span>
+                <span style="color:#0f2b48;">${escapeHtml(schoolClass.name)}</span>
+              </div>
+            </div>
 
-      <div style="direction:ltr;display:flex;align-items:center;justify-content:space-between;gap:16px;margin:16px 0;min-height:108px;">
-        <div style="width:108px;height:108px;flex:0 0 108px;border:4px double #b38b24;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:#fffbf0;color:#173f7b;">
-          <strong style="font-size:24px;line-height:1.1;">${item.rank !== null ? escapeHtml(item.rank) : '—'}</strong>
-          <span style="font-size:11px;font-weight:bold;margin-top:3px;">الترتيب</span>
-          <span style="font-size:14px;font-weight:bold;color:#8a6816;margin-top:2px;">${item.complete ? escapeHtml(`${item.ratio.toFixed(1)}%`) : '—'}</span>
-          <span style="font-size:10px;">النسبة</span>
-        </div>
-        <div style="flex:1;direction:rtl;text-align:right;font-size:19px;font-weight:bold;padding:10px 14px;border-bottom:2px solid #b38b24;">
-          اسم الطالب: ${escapeHtml(item.student.name)}
-        </div>
-      </div>
+            <div style="display:grid;grid-template-columns:1fr 196px;gap:12px;align-items:stretch;direction:rtl;">
+              <div style="display:flex;flex-direction:column;">
+                <div style="position:relative;">
+                  <div style="position:absolute;top:36px;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;z-index:0;">
+                    <img src="${escapeHtml(logoUrl)}" alt="" style="width:285px;height:285px;object-fit:contain;opacity:0.14;" />
+                  </div>
+                  <div style="position:relative;z-index:1;border:2px solid #000000;border-top-left-radius:10px;border-top-right-radius:10px;overflow:hidden;">
+                    <table style="width:100%;border-collapse:collapse;table-layout:fixed;text-align:center;font-size:${rowFontSize};">
+                      <colgroup>
+                        <col style="width:38%;" />
+                        <col style="width:21%;" />
+                        <col style="width:20%;" />
+                        <col style="width:21%;" />
+                      </colgroup>
+                      <thead>
+                        <tr style="background:#bfc3c9;color:#000000;">
+                          <th style="padding:8px 6px;font-weight:bold;border-left:1.5px solid #000000;border-bottom:2px solid #000000;">المادة</th>
+                          <th style="padding:8px 4px;font-weight:bold;border-left:1.5px solid #000000;border-bottom:2px solid #000000;">الدرجة القصوى</th>
+                          <th style="padding:8px 4px;font-weight:bold;border-left:1.5px solid #000000;border-bottom:2px solid #000000;">درجة النجاح</th>
+                          <th style="padding:8px 4px;font-weight:bold;border-bottom:2px solid #000000;">درجة الطالب</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${rowsHtml}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
 
-      <div style="width:90%;margin:16px auto;border:4px double #b38b24;border-radius:12px;padding:5px;background:#fffdf7;">
-        <table style="width:100%;border-collapse:collapse;text-align:center;font-size:13px;border:2px solid #173f7b;">
-          <thead>
-            <tr style="background:#edf2f8;color:#173f7b;">
-              <th style="border:1px solid #c6ad72;padding:9px;">المادة</th>
-              <th style="border:1px solid #c6ad72;padding:9px;">الدرجة الكاملة</th>
-              <th style="border:1px solid #c6ad72;padding:9px;">درجة النجاح</th>
-              <th style="border:1px solid #c6ad72;padding:9px;">درجة الطالب</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml}
-            <tr style="background:#e7edf7;color:#132f5c;font-weight:bold;">
-              <th style="border:1px solid #c6ad72;padding:9px;">المجموع</th>
-              <th style="border:1px solid #c6ad72;padding:9px;">${escapeHtml(item.max)}</th>
-              <th style="border:1px solid #c6ad72;padding:9px;">${escapeHtml(totalPass)}</th>
-              <th style="border:1px solid #c6ad72;padding:9px;">${escapeHtml(item.sum)}</th>
-            </tr>
-            <tr style="background:#fbf8ef;font-weight:bold;font-size:12px;">
-              <td style="border:1px solid #c6ad72;padding:8px;">التقدير العام</td>
-              <td style="border:1px solid #c6ad72;padding:8px;">${escapeHtml(item.gradeLabel)}</td>
-              <td style="border:1px solid #c6ad72;padding:8px;">النتيجة النهائية</td>
-              <td style="border:1px solid #c6ad72;padding:8px;">${escapeHtml(item.statusLabel)}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+                <table style="width:100%;border-collapse:collapse;table-layout:fixed;text-align:center;font-size:13.5px;border:2px solid #000000;margin-top:20px;">
+                  <colgroup>
+                    <col style="width:38%;" />
+                    <col style="width:21%;" />
+                    <col style="width:20%;" />
+                    <col style="width:21%;" />
+                  </colgroup>
+                  <tbody>
+                    <tr style="font-weight:bold;color:#000000;">
+                      <th style="padding:9px 6px;background:#c0c4ca;border-left:1.5px solid #000000;">المجموع</th>
+                      <td style="padding:9px 6px;background:#ffffff;border-left:1.5px solid #000000;">${escapeHtml(item.max)}</td>
+                      <td style="padding:9px 6px;background:#ffffff;border-left:1.5px solid #000000;">${escapeHtml(totalPass)}</td>
+                      <td style="padding:9px 6px;background:#ffffff;">${escapeHtml(item.sum)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
 
-      <div style="direction:ltr;display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px;align-items:start;">
-        <div style="direction:rtl;text-align:right;font-size:12px;">
-          <div style="font-weight:bold;margin-bottom:4px;">ملاحظات مرشد الصف:</div>
-          ${notesHtml}
-        </div>
-        <div style="direction:rtl;text-align:center;font-size:12px;line-height:2.1;">
-          ${guideName ? `<div>مرشد الصف: ${escapeHtml(guideName)}</div>` : ''}
-          <div>توقيع مرشد الصف: ........................</div>
-          <div style="margin-top:16px;">توقيع مدير المدرسة: ........................</div>
+              <div style="display:flex;flex-direction:column;gap:14px;padding-top:8px;">
+                <div style="display:flex;flex-direction:column;gap:10px;background:#f1f2f4;border-radius:20px;padding:20px 11px;">
+                  ${metricStrip('الترتيب :', item.rank !== null ? String(item.rank) : '—')}
+                  ${metricStrip('النسبة :', item.complete ? `${item.ratio.toFixed(1)}%` : '—')}
+                  ${metricStrip('التقدير :', item.gradeLabel)}
+                  ${metricStrip('النتيجة :', item.statusLabel, statusTone)}
+                </div>
+
+                <div style="flex:1;display:flex;flex-direction:column;background:#f1f2f4;border-radius:20px;padding:16px 14px 18px 14px;min-height:190px;">
+                  <div style="text-align:center;font-size:12.5px;font-weight:bold;color:#000000;margin-bottom:10px;">الملاحظات</div>
+                  ${notesHtml}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div style="padding-top:16px;padding-bottom:4px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:24px;padding:0 12px;font-size:13.5px;font-weight:bold;color:#000000;">
+              <div style="display:flex;align-items:center;gap:10px;flex:1;">
+                <span style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:#12293e;color:#ffffff;flex-shrink:0;">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                  </svg>
+                </span>
+                <span style="flex-shrink:0;">مرشد الصف :</span>
+                <span style="flex:1;border-bottom:1px dotted #1f2937;padding-bottom:2px;text-align:center;font-size:12.5px;color:#0f2b48;">${guideName ? escapeHtml(guideName) : '&nbsp;'}</span>
+              </div>
+
+              <div style="display:flex;align-items:center;gap:10px;flex:1;">
+                <span style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:#12293e;color:#ffffff;flex-shrink:0;">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <rect width="20" height="14" x="2" y="7" rx="2" />
+                    <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+                  </svg>
+                </span>
+                <span style="flex-shrink:0;">المدير :</span>
+                <span style="flex:1;border-bottom:1px dotted #1f2937;padding-bottom:2px;text-align:center;">&nbsp;</span>
+              </div>
+            </div>
+            <div style="text-align:center;font-size:10.5px;font-weight:600;color:#475569;margin-top:10px;">
+              تاريخ اعتماد النتيجة : ${escapeHtml(approvalDateText)}
+            </div>
+          </div>
         </div>
       </div>
     </div>
   `;
+
+  const page2 = `
+    <div class="pdf-page" style="width:794px;height:1122px;padding:20px;background:#ffffff;color:#111111;font-family:Tahoma,Arial,sans-serif;direction:rtl;box-sizing:border-box;">
+      <div style="width:100%;height:100%;border:3px solid #111111;padding:28px 34px 24px 34px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;position:relative;background:#ffffff;">
+        <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:0;">
+          <img src="${escapeHtml(logoUrl)}" alt="" style="width:440px;height:440px;object-fit:contain;opacity:0.11;" />
+        </div>
+
+        <div style="position:relative;z-index:1;text-align:center;line-height:1.6;color:#111111;padding-top:12px;">
+          <div style="font-size:15px;font-weight:bold;">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>
+          <div style="font-size:13px;font-weight:600;margin-top:2px;">${escapeHtml(header.ministryLine)}</div>
+          <div style="font-size:13px;font-weight:600;">${escapeHtml(header.localityLine)}</div>
+          <div style="font-size:13px;font-weight:600;">${escapeHtml(header.officeLine)}</div>
+          <div style="margin-top:6px;">
+            <span style="display:inline-block;font-size:18px;font-weight:800;color:#000000;border-bottom:2px solid #000000;padding:0 8px 2px 8px;">${escapeHtml(header.schoolName)}</span>
+          </div>
+        </div>
+
+        <div style="position:relative;z-index:1;margin:auto 0;padding:32px 0;text-align:right;">
+          <div style="margin-bottom:28px;">
+            <span style="display:inline-block;font-size:21px;font-weight:800;color:#000000;border-bottom:2px solid #000000;padding-bottom:2px;">إرشادات عامة:-</span>
+          </div>
+
+          <div style="margin-bottom:32px;font-size:15px;line-height:2.2;color:#111111;">
+            <div style="font-weight:800;font-size:16px;color:#000000;margin-bottom:8px;">السيد ولي الأمر :</div>
+            <div style="padding-right:16px;font-weight:500;">
+              <div style="margin-bottom:8px;">* حضوركم للمدرسة يشرفنا وتعاونكم معنا زادنا لتحقيق خططنا وبرامجنا.</div>
+              <div>* تربية وتعليم الأبناء مشروع استثماري مستقبلي.</div>
+            </div>
+          </div>
+
+          <div style="font-size:15px;line-height:2.25;color:#111111;">
+            <div style="font-weight:800;font-size:16px;color:#000000;margin-bottom:8px;">أيها التلميذ :</div>
+            <ul style="padding-right:24px;margin:0;list-style:disc;font-weight:500;">
+              <li style="margin-bottom:10px;">حافظ على أداء الصلوات في مواعيدها.</li>
+              <li style="margin-bottom:10px;">احترم معلميك وتعاون معهم لمصلحتك ومصلحة أسرتك والمجتمع والوطن.</li>
+              <li style="margin-bottom:10px;">اظهر بالمظهر المشرف وتحلى بالسلوك القويم داخل وخارج المدرسة.</li>
+              <li style="margin-bottom:10px;">ساعد أسرتك في ما تطلبه من أعمال.</li>
+              <li>اجتهد في استذكار دروسك اليومية لتحقيق النجاح والتفوق.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding-bottom:8px;">
+          <img src="${escapeHtml(logoUrl)}" alt="شعار المدرسة" style="width:116px;height:116px;object-fit:contain;margin-bottom:6px;" />
+          <div style="font-size:16px;font-weight:800;color:#000000;">${escapeHtml(yearLabel)}</div>
+          <div style="font-size:11.5px;font-weight:600;color:#475569;margin-top:4px;">
+            تاريخ اعتماد النتيجة : ${escapeHtml(approvalDateText)}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  return [page1, page2];
 }
 
 function buildClassSheetHtml(
@@ -356,10 +542,18 @@ export async function exportStudentCertificatePdf(
   term: TermKey,
   settings: SchoolSettings,
   guideName?: string,
+  termLock?: TermLock | null,
 ): Promise<void> {
   const safeStudent = item.student.name.replace(/[/\\?*[\]:]/g, '-');
-  const html = buildStudentCertificateHtml(item, schoolClass, term, settings, guideName);
-  await renderHtmlPagesToPdf([html], `نتيجة_${safeStudent}_${term}.pdf`);
+  const pages = buildStudentCertificatePagesHtml(
+    item,
+    schoolClass,
+    term,
+    settings,
+    guideName,
+    termLock,
+  );
+  await renderHtmlPagesToPdf(pages, `نتيجة_${safeStudent}_${term}.pdf`);
 }
 
 export async function exportAllCertificatesPdf(
@@ -368,9 +562,10 @@ export async function exportAllCertificatesPdf(
   term: TermKey,
   settings: SchoolSettings,
   guideName?: string,
+  termLock?: TermLock | null,
 ): Promise<void> {
-  const pages = results.map((item) =>
-    buildStudentCertificateHtml(item, schoolClass, term, settings, guideName),
+  const pages = results.flatMap((item) =>
+    buildStudentCertificatePagesHtml(item, schoolClass, term, settings, guideName, termLock),
   );
   const safeClass = schoolClass.name.replace(/[/\\?*[\]:]/g, '-');
   await renderHtmlPagesToPdf(pages, `شهادات_${safeClass}_${term}.pdf`);
