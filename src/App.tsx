@@ -30,11 +30,13 @@ import {
 } from './lib/workspaceAuth';
 import {
   auth,
+  flushPendingWritesToServer,
   getReadableFirestoreMessage,
   googleProvider,
   syncFirestoreNetworkState,
   testConnection,
 } from './lib/firebase';
+import { hasPendingOfflineWrites, setOnlineStatus } from './lib/offlineSyncState';
 import {
   computeClassTermSummary,
   resolveHeaderForClass,
@@ -68,6 +70,45 @@ import {
   type TermKey,
   type TermLock,
 } from './types/school';
+
+const CACHED_SESSION_KEY = 'alharam_cached_session_v1';
+
+function readCachedAuthorizedSession(uid: string): SessionState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(CACHED_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SessionState;
+    if (parsed?.status === 'authorized' && parsed.staff?.uid === uid) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedAuthorizedSession(state: SessionState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (state.status === 'authorized') {
+      window.localStorage.setItem(CACHED_SESSION_KEY, JSON.stringify(state));
+    } else {
+      window.localStorage.removeItem(CACHED_SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clearCachedAuthorizedSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(CACHED_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export default function App() {
   const [session, setSession] = useState<SessionState>({ status: 'loading' });
@@ -118,12 +159,19 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Verify Firestore connectivity on startup & sync online/offline network state
+  // Verify Firestore connectivity on startup & auto-sync pending writes on reconnect
   useEffect(() => {
     let active = true;
     const runProbe = async (force = false) => {
       const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+      setOnlineStatus(online);
       await syncFirestoreNetworkState(online);
+      if (online && hasPendingOfflineWrites()) {
+        const synced = await flushPendingWritesToServer();
+        if (active && synced) {
+          pushToast('success', 'تمت المزامنة التلقائية لجميع التعديلات المحفوظة محلياً.');
+        }
+      }
       const ok = await testConnection(force);
       if (active) setOfflineWarning(!ok);
     };
@@ -132,6 +180,7 @@ export default function App() {
       void runProbe(true);
     };
     const handleOffline = () => {
+      setOnlineStatus(false);
       void syncFirestoreNetworkState(false);
       if (active) setOfflineWarning(true);
     };
@@ -142,9 +191,9 @@ export default function App() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
+  }, [pushToast]);
 
-  // Firebase Auth listener -> resolves Admin (Google) or Deputy/Guide (StaffSession)
+  // Firebase Auth listener -> resolves Admin (Google) or Deputy/Guide/Teacher (StaffSession)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser && firebaseUser.isAnonymous && staffSignInPendingRef.current) {
@@ -152,6 +201,7 @@ export default function App() {
       }
       if (!firebaseUser) {
         clearWorkspaceAccessToken();
+        clearCachedAuthorizedSession();
         setSession({ status: 'signed_out' });
         setClasses([]);
         setSubjects([]);
@@ -163,18 +213,36 @@ export default function App() {
         return;
       }
 
+      const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+      if (!online) {
+        await syncFirestoreNetworkState(false);
+      }
+
       setSession({ status: 'loading' });
       try {
         const resolved = await resolveUserSession(firebaseUser);
-        setOfflineWarning(false);
+        setOfflineWarning(!online);
         setAuthError(null);
         setSession(resolved);
+        saveCachedAuthorizedSession(resolved);
         if (resolved.status === 'authorized' && resolved.staff.role === 'teacher') {
           setView('scores');
         } else if (resolved.status === 'authorized' && resolved.staff.role === 'guide') {
           setView((prev) => (prev === 'admin' ? 'scores' : prev));
         }
       } catch (err) {
+        const cached = !online ? readCachedAuthorizedSession(firebaseUser.uid) : null;
+        if (cached && cached.status === 'authorized') {
+          setOfflineWarning(true);
+          setAuthError(null);
+          setSession(cached);
+          if (cached.staff.role === 'teacher') {
+            setView('scores');
+          } else if (cached.staff.role === 'guide') {
+            setView((prev) => (prev === 'admin' ? 'scores' : prev));
+          }
+          return;
+        }
         setAuthError(getReadableFirestoreMessage(err, 'تعذر التحقق من صلاحيات الحساب.'));
         setSession({ status: 'signed_out' });
       }
@@ -319,6 +387,7 @@ export default function App() {
       const resolved = await signInWithStaffCredentials(username, passcode);
       setOfflineWarning(false);
       setSession(resolved);
+      saveCachedAuthorizedSession(resolved);
       setView('scores');
     } catch (err) {
       setAuthError(
@@ -337,6 +406,7 @@ export default function App() {
     try {
       await signOutCleanly();
       clearWorkspaceAccessToken();
+      clearCachedAuthorizedSession();
       setPasscodeDialogOpen(false);
       setOfflineSyncOpen(false);
       setWorkspaceOpen(false);
@@ -372,7 +442,7 @@ export default function App() {
     if (!selectedClass || session.status !== 'authorized' || session.staff.role !== 'admin') return;
     const nextLocked = !isCurrentTermLocked;
     try {
-      await toggleTermLock(selectedClass.id, term, nextLocked, session.staff);
+      const result = await toggleTermLock(selectedClass.id, term, nextLocked, session.staff);
       void logAuditEvent(
         session.staff,
         nextLocked ? 'اعتماد وقفل الفترة' : 'فتح الفترة للتعديل',
@@ -380,10 +450,14 @@ export default function App() {
         selectedClass.id,
       );
       pushToast(
-        'success',
-        nextLocked
-          ? `تم اعتماد وقفل ${termDisplayName(term)} لصف ${selectedClass.name}.`
-          : `تم فتح ${termDisplayName(term)} للتعديل لصف ${selectedClass.name}.`,
+        result.queuedOffline ? 'info' : 'success',
+        result.queuedOffline
+          ? nextLocked
+            ? `تم قفل ${termDisplayName(term)} محلياً — ستتم المزامنة تلقائياً عند عودة الشبكة.`
+            : `تم فتح ${termDisplayName(term)} محلياً — ستتم المزامنة تلقائياً عند عودة الشبكة.`
+          : nextLocked
+            ? `تم اعتماد وقفل ${termDisplayName(term)} لصف ${selectedClass.name}.`
+            : `تم فتح ${termDisplayName(term)} للتعديل لصف ${selectedClass.name}.`,
       );
     } catch (err) {
       pushToast('error', getReadableFirestoreMessage(err, 'تعذر تغيير حالة اعتماد الفترة.'));

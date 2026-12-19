@@ -16,7 +16,14 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+  runFirestoreWrite,
+} from '../lib/firebase';
+import { setServerPendingWrites } from '../lib/offlineSyncState';
 import { normalizeArabicText, subjectMaxForTerm } from '../lib/grading';
 import {
   BOOTSTRAP_ADMIN_EMAIL,
@@ -374,17 +381,19 @@ export async function saveSchoolSettings(
   }
 
   try {
-    await setDoc(doc(db, 'schoolSettings', 'main'), {
-      schoolName,
-      ministryLine,
-      localityLine,
-      officeLine,
-      middleSchoolName,
-      middleOfficeLine,
-      academicYear,
-      updatedAt: serverTimestamp(),
-      updatedBy: uid,
-    });
+    await runFirestoreWrite(
+      setDoc(doc(db, 'schoolSettings', 'main'), {
+        schoolName,
+        ministryLine,
+        localityLine,
+        officeLine,
+        middleSchoolName,
+        middleOfficeLine,
+        academicYear,
+        updatedAt: serverTimestamp(),
+        updatedBy: uid,
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'schoolSettings/main');
   }
@@ -451,24 +460,49 @@ export function subscribeClassBundle(
   const scoreQ = query(collection(db, 'classes', classId, 'scores'), limit(400));
   const lockQ = query(collection(db, 'classes', classId, 'termLocks'), limit(4));
 
+  const pendingFlags = { subj: false, stud: false, score: false, lock: false };
+  const publishPending = () => {
+    setServerPendingWrites(
+      pendingFlags.subj || pendingFlags.stud || pendingFlags.score || pendingFlags.lock,
+    );
+  };
+
   const u1 = onSnapshot(
     subjQ,
-    (snap) => onSubjects(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Subject, 'id'>) }))),
+    { includeMetadataChanges: true },
+    (snap) => {
+      pendingFlags.subj = snap.metadata.hasPendingWrites;
+      publishPending();
+      onSubjects(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Subject, 'id'>) })));
+    },
     (error) => handleFirestoreError(error, OperationType.LIST, `classes/${classId}/subjects`),
   );
   const u2 = onSnapshot(
     studQ,
-    (snap) => onStudents(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Student, 'id'>) }))),
+    { includeMetadataChanges: true },
+    (snap) => {
+      pendingFlags.stud = snap.metadata.hasPendingWrites;
+      publishPending();
+      onStudents(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Student, 'id'>) })));
+    },
     (error) => handleFirestoreError(error, OperationType.LIST, `classes/${classId}/students`),
   );
   const u3 = onSnapshot(
     scoreQ,
-    (snap) => onScores(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ScoreRecord, 'id'>) }))),
+    { includeMetadataChanges: true },
+    (snap) => {
+      pendingFlags.score = snap.metadata.hasPendingWrites;
+      publishPending();
+      onScores(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ScoreRecord, 'id'>) })));
+    },
     (error) => handleFirestoreError(error, OperationType.LIST, `classes/${classId}/scores`),
   );
   const u4 = onSnapshot(
     lockQ,
+    { includeMetadataChanges: true },
     (snap) => {
+      pendingFlags.lock = snap.metadata.hasPendingWrites;
+      publishPending();
       const result: Record<TermKey, TermLock | null> = { first: null, last: null };
       for (const d of snap.docs) {
         if (d.id === 'first' || d.id === 'last') {
@@ -557,11 +591,10 @@ export async function logAuditEvent(
   if (classId && PATTERNS.ID.test(classId)) {
     payload.classId = classId;
   }
-  try {
-    await setDoc(doc(db, 'auditLogs', id), payload);
-  } catch {
+  // Non-blocking audit log write (auto-queued by Firestore when offline)
+  void setDoc(doc(db, 'auditLogs', id), payload).catch(() => {
     // Non-blocking audit log write
-  }
+  });
 }
 
 export async function toggleTermLock(
@@ -569,16 +602,18 @@ export async function toggleTermLock(
   term: TermKey,
   locked: boolean,
   staff: StaffMember,
-): Promise<void> {
+): Promise<{ queuedOffline: boolean }> {
   const actorName = cleanText(staff.displayName || staff.email || 'المدير', MAX_LENGTHS.DISPLAY_NAME);
   try {
-    await setDoc(doc(db, 'classes', classId, 'termLocks', term), {
-      term,
-      locked,
-      lockedByUid: staff.uid,
-      lockedByName: actorName,
-      updatedAt: serverTimestamp(),
-    });
+    return await runFirestoreWrite(
+      setDoc(doc(db, 'classes', classId, 'termLocks', term), {
+        term,
+        locked,
+        lockedByUid: staff.uid,
+        lockedByName: actorName,
+        updatedAt: serverTimestamp(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `classes/${classId}/termLocks/${term}`);
   }
@@ -641,13 +676,15 @@ export async function addClass(
   if (!cleanName) throw new Error('اكتب اسم الصف.');
   const id = makeSafeId('c');
   try {
-    await setDoc(doc(db, 'classes', id), {
-      name: cleanName,
-      stage,
-      order: nextOrder,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await runFirestoreWrite(
+      setDoc(doc(db, 'classes', id), {
+        name: cleanName,
+        stage,
+        order: nextOrder,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
     return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `classes/${id}`);
@@ -662,11 +699,13 @@ export async function updateClassDetails(
   const cleanName = cleanText(name, MAX_LENGTHS.CLASS_NAME);
   if (!cleanName) throw new Error('اسم الصف مطلوب.');
   try {
-    await updateDoc(doc(db, 'classes', classId), {
-      name: cleanName,
-      stage,
-      updatedAt: serverTimestamp(),
-    });
+    await runFirestoreWrite(
+      updateDoc(doc(db, 'classes', classId), {
+        name: cleanName,
+        stage,
+        updatedAt: serverTimestamp(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `classes/${classId}`);
   }
@@ -718,14 +757,16 @@ export async function addSubject(
 
   const id = makeSafeId('s');
   try {
-    await setDoc(doc(db, 'classes', classId, 'subjects', id), {
-      name: cleanName,
-      maxFirst,
-      maxLast,
-      order: nextOrder,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await runFirestoreWrite(
+      setDoc(doc(db, 'classes', classId, 'subjects', id), {
+        name: cleanName,
+        maxFirst,
+        maxLast,
+        order: nextOrder,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
     return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `classes/${classId}/subjects/${id}`);
@@ -747,12 +788,14 @@ export async function updateSubject(
   }
 
   try {
-    await updateDoc(doc(db, 'classes', classId, 'subjects', subjectId), {
-      name: cleanName,
-      maxFirst: updates.maxFirst,
-      maxLast: updates.maxLast,
-      updatedAt: serverTimestamp(),
-    });
+    await runFirestoreWrite(
+      updateDoc(doc(db, 'classes', classId, 'subjects', subjectId), {
+        name: cleanName,
+        maxFirst: updates.maxFirst,
+        maxLast: updates.maxLast,
+        updatedAt: serverTimestamp(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `classes/${classId}/subjects/${subjectId}`);
   }
@@ -792,12 +835,14 @@ export async function addStudent(classId: string, name: string, nextOrder: numbe
   if (!cleanName) throw new Error('أدخل اسم الطالب.');
   const id = makeSafeId('st');
   try {
-    await setDoc(doc(db, 'classes', classId, 'students', id), {
-      name: cleanName,
-      order: nextOrder,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await runFirestoreWrite(
+      setDoc(doc(db, 'classes', classId, 'students', id), {
+        name: cleanName,
+        order: nextOrder,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
     return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `classes/${classId}/students/${id}`);
@@ -808,10 +853,12 @@ export async function updateStudentName(classId: string, studentId: string, name
   const cleanName = cleanText(name, MAX_LENGTHS.STUDENT_NAME);
   if (!cleanName) throw new Error('اسم الطالب مطلوب.');
   try {
-    await updateDoc(doc(db, 'classes', classId, 'students', studentId), {
-      name: cleanName,
-      updatedAt: serverTimestamp(),
-    });
+    await runFirestoreWrite(
+      updateDoc(doc(db, 'classes', classId, 'students', studentId), {
+        name: cleanName,
+        updatedAt: serverTimestamp(),
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `classes/${classId}/students/${studentId}`);
   }
@@ -823,7 +870,7 @@ export async function deleteStudentAndScores(classId: string, studentId: string)
     batch.delete(doc(db, 'classes', classId, 'students', studentId));
     batch.delete(doc(db, 'classes', classId, 'scores', `${studentId}_first`));
     batch.delete(doc(db, 'classes', classId, 'scores', `${studentId}_last`));
-    await batch.commit();
+    await runFirestoreWrite(batch.commit());
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `classes/${classId}/students/${studentId}`);
   }
@@ -837,7 +884,7 @@ export async function saveStudentTermScore(
   notes: string,
   staff: StaffMember,
   existingRecord?: ScoreRecord,
-): Promise<void> {
+): Promise<{ queuedOffline: boolean }> {
   if (!PATTERNS.ID.test(classId) || !PATTERNS.ID.test(studentId)) {
     throw new Error('معرّف الصف أو الطالب غير صالح.');
   }
@@ -861,15 +908,18 @@ export async function saveStudentTermScore(
 
   try {
     if (existingRecord) {
-      await updateDoc(doc(db, 'classes', classId, 'scores', scoreId), {
-        values: cleanValues,
-        notes: cleanNotes,
-        updatedByUid: staff.uid,
-        updatedByName: actorName,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(doc(db, 'classes', classId, 'scores', scoreId), {
+      return await runFirestoreWrite(
+        updateDoc(doc(db, 'classes', classId, 'scores', scoreId), {
+          values: cleanValues,
+          notes: cleanNotes,
+          updatedByUid: staff.uid,
+          updatedByName: actorName,
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    }
+    return await runFirestoreWrite(
+      setDoc(doc(db, 'classes', classId, 'scores', scoreId), {
         studentId,
         term,
         values: cleanValues,
@@ -878,8 +928,8 @@ export async function saveStudentTermScore(
         updatedByName: actorName,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
-    }
+      }),
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `classes/${classId}/scores/${scoreId}`);
   }
@@ -892,7 +942,7 @@ export async function saveTeacherSubjectScores(
   allowedSubjectIds: string[],
   staff: StaffMember,
   existingScoresMap: Map<string, ScoreRecord>,
-): Promise<number> {
+): Promise<{ count: number; queuedOffline: boolean }> {
   if (!PATTERNS.ID.test(classId)) {
     throw new Error('معرّف الصف غير صالح.');
   }
@@ -974,12 +1024,14 @@ export async function saveTeacherSubjectScores(
   }
 
   try {
+    let anyQueuedOffline = false;
     for (let i = 0; i < ops.length; i += 300) {
       const batch = writeBatch(db);
       ops.slice(i, i + 300).forEach((fn) => fn(batch));
-      await batch.commit();
+      const { queuedOffline } = await runFirestoreWrite(batch.commit());
+      if (queuedOffline) anyQueuedOffline = true;
     }
-    return ops.length;
+    return { count: ops.length, queuedOffline: anyQueuedOffline };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `classes/${classId}/scores`);
   }

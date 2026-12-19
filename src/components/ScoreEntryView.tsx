@@ -339,7 +339,7 @@ export function ScoreEntryView({
 
     setSaving(true);
     try {
-      await saveStudentTermScore(
+      const result = await saveStudentTermScore(
         schoolClass.id,
         selectedStudent.id,
         term,
@@ -354,7 +354,12 @@ export function ScoreEntryView({
         `${schoolClass.name} — ${selectedStudent.name} (${termDisplayName(term)}): ${Object.keys(numericValues).length} مادة`,
         schoolClass.id,
       );
-      onToast('success', `تم حفظ درجات "${selectedStudent.name}" في ${termDisplayName(term)} بنجاح.`);
+      onToast(
+        result.queuedOffline ? 'info' : 'success',
+        result.queuedOffline
+          ? `تم حفظ درجات "${selectedStudent.name}" محلياً — ستتم المزامنة تلقائياً عند عودة الشبكة.`
+          : `تم حفظ درجات "${selectedStudent.name}" في ${termDisplayName(term)} بنجاح.`,
+      );
     } catch (err) {
       onToast('error', getReadableFirestoreMessage(err, 'تعذر حفظ الدرجات.'));
     } finally {

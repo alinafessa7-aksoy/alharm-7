@@ -7,10 +7,21 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  persistentSingleTabManager,
   setLogLevel,
+  waitForPendingWrites,
   type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  hasPendingOfflineWrites,
+  markAllSynced,
+  markPendingWrite,
+  setOnlineStatus,
+  setSyncStatus,
+} from './offlineSyncState';
 
 const app = initializeApp(firebaseConfig);
 
@@ -23,11 +34,37 @@ function createFirestoreClient(): Firestore {
     try {
       return initializeFirestore(
         app,
-        { experimentalAutoDetectLongPolling: true },
+        {
+          experimentalAutoDetectLongPolling: true,
+          localCache: persistentLocalCache({
+            tabManager: persistentMultipleTabManager(),
+          }),
+        },
         firebaseConfig.firestoreDatabaseId,
       );
     } catch {
-      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      try {
+        return initializeFirestore(
+          app,
+          {
+            experimentalAutoDetectLongPolling: true,
+            localCache: persistentLocalCache({
+              tabManager: persistentSingleTabManager({ forceOwnership: true }),
+            }),
+          },
+          firebaseConfig.firestoreDatabaseId,
+        );
+      } catch {
+        try {
+          return initializeFirestore(
+            app,
+            { experimentalAutoDetectLongPolling: true },
+            firebaseConfig.firestoreDatabaseId,
+          );
+        } catch {
+          return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+        }
+      }
     }
   }
   return getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -36,20 +73,130 @@ function createFirestoreClient(): Firestore {
 export const db = createFirestoreClient();
 
 let networkDisabledByOfflineEvent = false;
+let syncInFlight: Promise<boolean> | null = null;
+
+export function isDeviceOffline(): boolean {
+  return (
+    networkDisabledByOfflineEvent ||
+    (typeof navigator !== 'undefined' && navigator.onLine === false)
+  );
+}
 
 export async function syncFirestoreNetworkState(online: boolean): Promise<void> {
+  setOnlineStatus(online);
   try {
     if (!online) {
       networkDisabledByOfflineEvent = true;
       await disableNetwork(db);
-    } else if (networkDisabledByOfflineEvent) {
+    } else {
+      const wasDisabled = networkDisabledByOfflineEvent;
       networkDisabledByOfflineEvent = false;
-      await enableNetwork(db);
+      if (wasDisabled) {
+        await enableNetwork(db);
+      }
     }
   } catch {
     // Ignore transient network state toggle errors
   }
 }
+
+/**
+ * Waits for all queued offline Firestore mutations to finish uploading to the server.
+ * Safe to invoke repeatedly; deduplicates concurrent sync calls.
+ */
+export async function flushPendingWritesToServer(timeoutMs = 20_000): Promise<boolean> {
+  if (isDeviceOffline()) {
+    setOnlineStatus(false);
+    return false;
+  }
+  if (syncInFlight) return syncInFlight;
+
+  syncInFlight = (async () => {
+    const hadPending = hasPendingOfflineWrites();
+    if (hadPending) {
+      setSyncStatus('syncing');
+    }
+    try {
+      await syncFirestoreNetworkState(true);
+      await Promise.race([
+        waitForPendingWrites(db),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('sync-timeout')), timeoutMs),
+        ),
+      ]);
+      markAllSynced();
+      return true;
+    } catch {
+      if (isDeviceOffline()) {
+        setOnlineStatus(false);
+      } else if (hadPending) {
+        setSyncStatus('idle');
+      }
+      return false;
+    } finally {
+      syncInFlight = null;
+    }
+  })();
+
+  return syncInFlight;
+}
+
+/**
+ * Executes a Firestore write mutation so the UI never hangs when offline or on a dead link.
+ * Firestore persists the mutation in IndexedDB immediately and auto-syncs once back online.
+ */
+export async function runFirestoreWrite(
+  writePromise: Promise<void>,
+  fallbackTimeoutMs = 4500,
+): Promise<{ queuedOffline: boolean }> {
+  if (isDeviceOffline()) {
+    markPendingWrite(1);
+    writePromise
+      .then(() => {
+        void flushPendingWritesToServer();
+      })
+      .catch(() => {
+        // Error will be surfaced on next online sync if rejected by rules
+      });
+    // Allow IndexedDB queuing and local snapshot updates to flush cleanly
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    return { queuedOffline: true };
+  }
+
+  let settled = false;
+  let timerId: number | null = null;
+
+  try {
+    const outcome = await Promise.race<'done' | 'timeout'>([
+      writePromise.then(() => {
+        settled = true;
+        return 'done';
+      }),
+      new Promise<'timeout'>((resolve) => {
+        timerId = window.setTimeout(() => resolve('timeout'), fallbackTimeoutMs);
+      }),
+    ]);
+
+    if (outcome === 'timeout' && !settled) {
+      markPendingWrite(1);
+      writePromise
+        .then(() => {
+          void flushPendingWritesToServer();
+        })
+        .catch(() => {
+          // Handled later during reconnect
+        });
+      return { queuedOffline: true };
+    }
+
+    return { queuedOffline: false };
+  } finally {
+    if (timerId !== null) {
+      window.clearTimeout(timerId);
+    }
+  }
+}
+
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });

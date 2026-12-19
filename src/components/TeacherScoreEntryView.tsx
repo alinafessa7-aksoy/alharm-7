@@ -242,7 +242,7 @@ export function TeacherScoreEntryView({
     setSaving(true);
     try {
       const allowedIds = assignedSubjects.map((s) => s.id);
-      await saveTeacherSubjectScores(
+      const result = await saveTeacherSubjectScores(
         schoolClass.id,
         term,
         updates,
@@ -258,7 +258,12 @@ export function TeacherScoreEntryView({
         `${schoolClass.name} (${termDisplayName(term)}) — ${subjNames} (${updates.length} طالب)`,
         schoolClass.id,
       );
-      onToast('success', `تم حفظ درجات ${updates.length} طالب في ${schoolClass.name} بنجاح.`);
+      onToast(
+        result.queuedOffline ? 'info' : 'success',
+        result.queuedOffline
+          ? `تم حفظ درجات ${updates.length} طالب محلياً — ستتم المزامنة تلقائياً عند عودة الشبكة.`
+          : `تم حفظ درجات ${updates.length} طالب في ${schoolClass.name} بنجاح.`,
+      );
     } catch (err) {
       onToast('error', getReadableFirestoreMessage(err, 'تعذر حفظ الدرجات.'));
     } finally {

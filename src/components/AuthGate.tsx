@@ -227,8 +227,10 @@ export function AuthGate({
           </div>
 
           {offlineWarning && (
-            <div className="mt-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-3">
-              <span>تعذر الوصول إلى خادم قاعدة البيانات السحابية حالياً. تأكد من اتصال الإنترنت.</span>
+            <div className="mt-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-3 leading-relaxed">
+              <span>
+                لا يوجد اتصال بالإنترنت حالياً. تسجيل الدخول لأول مرة على جهاز جديد يتطلب إنترنت مرة واحدة فقط، وبعدها يعمل التطبيق بدون إنترنت وتتم المزامنة تلقائياً عند عودة الشبكة.
+              </span>
               {onRetryConnection && (
                 <button
                   type="button"
