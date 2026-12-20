@@ -114,7 +114,6 @@ export default function App() {
   const [session, setSession] = useState<SessionState>({ status: 'loading' });
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [offlineWarning, setOfflineWarning] = useState(false);
 
   const [view, setView] = useState<AppView>('scores');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -172,8 +171,7 @@ export default function App() {
           pushToast('success', 'تمت المزامنة التلقائية لجميع التعديلات المحفوظة محلياً.');
         }
       }
-      const ok = await testConnection(force);
-      if (active) setOfflineWarning(!ok);
+      await testConnection(force);
     };
     void runProbe(false);
     const handleOnline = () => {
@@ -182,7 +180,6 @@ export default function App() {
     const handleOffline = () => {
       setOnlineStatus(false);
       void syncFirestoreNetworkState(false);
-      if (active) setOfflineWarning(true);
     };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -221,7 +218,6 @@ export default function App() {
       setSession({ status: 'loading' });
       try {
         const resolved = await resolveUserSession(firebaseUser);
-        setOfflineWarning(!online);
         setAuthError(null);
         setSession(resolved);
         saveCachedAuthorizedSession(resolved);
@@ -233,7 +229,6 @@ export default function App() {
       } catch (err) {
         const cached = !online ? readCachedAuthorizedSession(firebaseUser.uid) : null;
         if (cached && cached.status === 'authorized') {
-          setOfflineWarning(true);
           setAuthError(null);
           setSession(cached);
           if (cached.staff.role === 'teacher') {
@@ -385,7 +380,6 @@ export default function App() {
     staffSignInPendingRef.current = true;
     try {
       const resolved = await signInWithStaffCredentials(username, passcode);
-      setOfflineWarning(false);
       setSession(resolved);
       saveCachedAuthorizedSession(resolved);
       setView('scores');
@@ -430,14 +424,6 @@ export default function App() {
     }
   }
 
-  async function handleRetryConnection() {
-    const ok = await testConnection(true);
-    setOfflineWarning(!ok);
-    if (ok) {
-      setAuthError(null);
-    }
-  }
-
   async function handleToggleTermLock() {
     if (!selectedClass || session.status !== 'authorized' || session.staff.role !== 'admin') return;
     const nextLocked = !isCurrentTermLocked;
@@ -470,10 +456,6 @@ export default function App() {
         session={session}
         authBusy={authBusy}
         authError={authError}
-        offlineWarning={offlineWarning}
-        onRetryConnection={() => {
-          void handleRetryConnection();
-        }}
         onGoogleSignIn={() => {
           void handleGoogleSignIn();
         }}

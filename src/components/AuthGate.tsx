@@ -19,7 +19,6 @@ import {
 } from '../lib/offlineDesktopGenerator';
 import { DEFAULT_SCHOOL_SETTINGS, MAX_LENGTHS, type SessionState } from '../types/school';
 import { GoogleSignInButton } from './GoogleSignInButton';
-import { OfflineIndicator } from './OfflineIndicator';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export function SchoolCrest({ className = 'w-16 h-16' }: { className?: string }) {
@@ -52,8 +51,6 @@ export function AuthGate({
   session,
   authBusy,
   authError,
-  offlineWarning = false,
-  onRetryConnection,
   onGoogleSignIn,
   onStaffSignIn,
   onSignOut,
@@ -61,8 +58,6 @@ export function AuthGate({
   session: SessionState;
   authBusy: boolean;
   authError: string | null;
-  offlineWarning?: boolean;
-  onRetryConnection?: () => void;
   onGoogleSignIn: () => void;
   onStaffSignIn: (username: string, passcode: string) => Promise<void> | void;
   onSignOut: () => void;
@@ -226,23 +221,6 @@ export function AuthGate({
             </button>
           </div>
 
-          {offlineWarning && (
-            <div className="mt-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-3 leading-relaxed">
-              <span>
-                لا يوجد اتصال بالإنترنت حالياً. تسجيل الدخول لأول مرة على جهاز جديد يتطلب إنترنت مرة واحدة فقط، وبعدها يعمل التطبيق بدون إنترنت وتتم المزامنة تلقائياً عند عودة الشبكة.
-              </span>
-              {onRetryConnection && (
-                <button
-                  type="button"
-                  onClick={onRetryConnection}
-                  className="px-2.5 py-1 rounded border border-amber-300 bg-white font-semibold hover:bg-amber-100 cursor-pointer shrink-0"
-                >
-                  إعادة الفحص
-                </button>
-              )}
-            </div>
-          )}
-
           {authError && (
             <div className="mt-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800 leading-relaxed">
               {authError}
@@ -368,7 +346,6 @@ export function AuthGate({
           </div>
         </div>
       </div>
-      <OfflineIndicator />
     </div>
   );
 }
