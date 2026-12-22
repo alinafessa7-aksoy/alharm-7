@@ -1,4 +1,4 @@
-import { CheckCircle2, CloudUpload, RefreshCw, WifiOff } from 'lucide-react';
+import { CheckCircle2, CloudUpload, RefreshCw } from 'lucide-react';
 import { flushPendingWritesToServer } from '../lib/firebase';
 import { useOfflineSyncStatus } from '../lib/offlineSyncState';
 
@@ -7,16 +7,7 @@ export function OfflineIndicator() {
   const hasPending = pendingCount > 0 || hasServerPendingWrites;
 
   if (!isOnline || status === 'offline') {
-    return (
-      <div className="no-print fixed bottom-4 left-4 right-4 sm:right-auto z-50 flex items-center gap-2.5 rounded-lg bg-amber-600 px-3.5 py-2.5 text-xs font-semibold text-white shadow-lg max-w-md">
-        <WifiOff className="w-4 h-4 shrink-0" />
-        <span className="leading-snug">
-          {hasPending
-            ? `بدون إنترنت — تم حفظ ${pendingCount > 0 ? pendingCount : ''} تعديل محلياً وستتم المزامنة تلقائياً عند عودة الشبكة`
-            : 'بدون إنترنت — يعمل التطبيق محلياً وتتم المزامنة تلقائياً عند عودة الشبكة'}
-        </span>
-      </div>
-    );
+    return null;
   }
 
   if (status === 'syncing') {
