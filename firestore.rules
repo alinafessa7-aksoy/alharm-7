@@ -104,11 +104,17 @@ service cloud.firestore {
       return isActiveTeacher()
         && (classId in staffAccountData(sessionData().accountId).assignedClassIds)
         && ('assignedSubjectIdsByClass' in staffAccountData(sessionData().accountId))
-        && (classId in staffAccountData(sessionData().accountId).assignedSubjectIdsByClass);
+        && (classId in staffAccountData(sessionData().accountId).assignedSubjectIdsByClass)
+        && (staffAccountData(sessionData().accountId).assignedSubjectIdsByClass[classId] is list);
     }
 
     function allowedTeacherSubjectIds(classId) {
       return staffAccountData(sessionData().accountId).assignedSubjectIdsByClass[classId];
+    }
+
+    function callerHasRole(role) {
+      return (role == 'admin' && isAdmin())
+        || (role != 'admin' && isActiveStaffSession() && staffAccountData(sessionData().accountId).role == role);
     }
 
     // 3. Entity Validation Blueprints (Anti-Update-Gap)
@@ -352,6 +358,8 @@ service cloud.firestore {
             && incoming().currentCredHash != existing().currentCredHash
             && existsAfter(/databases/$(database)/documents/staffAuth/$(incoming().currentCredHash))
             && getAfter(/databases/$(database)/documents/staffAuth/$(incoming().currentCredHash)).data.accountId == accountId
+            && getAfter(/databases/$(database)/documents/staffAuth/$(incoming().currentCredHash)).data.role == existing().role
+            && getAfter(/databases/$(database)/documents/staffAuth/$(incoming().currentCredHash)).data.active == true
           )
         );
       allow delete: if isSignedIn() && isValidId(accountId) && hasAdminPrivileges();
@@ -419,6 +427,8 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/staffAuth/$(incoming().credHash))
         && get(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.accountId == incoming().accountId
         && get(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.role == incoming().role
+        && get(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.username == incoming().username
+        && get(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.displayName == incoming().displayName
         && get(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.active == true
         && exists(/databases/$(database)/documents/staffAccounts/$(incoming().accountId))
         && get(/databases/$(database)/documents/staffAccounts/$(incoming().accountId)).data.active == true
@@ -434,6 +444,8 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/staffAuth/$(incoming().credHash))
         && getAfter(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.accountId == incoming().accountId
         && getAfter(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.role == incoming().role
+        && getAfter(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.username == incoming().username
+        && getAfter(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.displayName == incoming().displayName
         && getAfter(/databases/$(database)/documents/staffAuth/$(incoming().credHash)).data.active == true
         && existsAfter(/databases/$(database)/documents/staffAccounts/$(incoming().accountId))
         && getAfter(/databases/$(database)/documents/staffAccounts/$(incoming().accountId)).data.active == true
@@ -477,13 +489,13 @@ service cloud.firestore {
       }
 
       match /subjects/{subjectId} {
-        allow get: if isSignedIn() && isValidId(classId) && isValidId(subjectId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId) || isClassTeacher(classId));
-        allow list: if isSignedIn() && isValidId(classId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId) || isClassTeacher(classId));
+        allow get: if isSignedIn() && isValidId(classId) && isValidId(subjectId) && (hasAdminPrivileges() || isClassGuide(classId) || isClassTeacher(classId));
+        allow list: if isSignedIn() && isValidId(classId) && (hasAdminPrivileges() || isClassGuide(classId) || isClassTeacher(classId));
         allow create: if isSignedIn()
           && isValidId(classId) && isValidId(subjectId)
           && isValidSubject(incoming())
           && incoming().createdAt == request.time
-          && (isAdmin() || isActiveDeputy())
+          && hasAdminPrivileges()
           && (
             exists(/databases/$(database)/documents/classes/$(classId))
             || existsAfter(/databases/$(database)/documents/classes/$(classId))
@@ -493,18 +505,18 @@ service cloud.firestore {
           && isValidSubject(incoming())
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'maxFirst', 'maxLast', 'order', 'updatedAt'])
-          && (isAdmin() || isActiveDeputy());
-        allow delete: if isSignedIn() && isValidId(classId) && isValidId(subjectId) && (isAdmin() || isActiveDeputy());
+          && hasAdminPrivileges();
+        allow delete: if isSignedIn() && isValidId(classId) && isValidId(subjectId) && hasAdminPrivileges();
       }
 
       match /students/{studentId} {
-        allow get: if isSignedIn() && isValidId(classId) && isValidId(studentId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId) || isClassTeacher(classId));
-        allow list: if isSignedIn() && isValidId(classId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId) || isClassTeacher(classId));
+        allow get: if isSignedIn() && isValidId(classId) && isValidId(studentId) && (hasAdminPrivileges() || isClassGuide(classId) || isClassTeacher(classId));
+        allow list: if isSignedIn() && isValidId(classId) && (hasAdminPrivileges() || isClassGuide(classId) || isClassTeacher(classId));
         allow create: if isSignedIn()
           && isValidId(classId) && isValidId(studentId)
           && isValidStudent(incoming())
           && incoming().createdAt == request.time
-          && (isAdmin() || isActiveDeputy() || isClassGuide(classId))
+          && (hasAdminPrivileges() || isClassGuide(classId))
           && (
             exists(/databases/$(database)/documents/classes/$(classId))
             || existsAfter(/databases/$(database)/documents/classes/$(classId))
@@ -515,7 +527,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && (
             (
-              (isAdmin() || isActiveDeputy())
+              hasAdminPrivileges()
               && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order', 'updatedAt'])
             )
             || (
@@ -523,12 +535,12 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
             )
           );
-        allow delete: if isSignedIn() && isValidId(classId) && isValidId(studentId) && (isAdmin() || isActiveDeputy());
+        allow delete: if isSignedIn() && isValidId(classId) && isValidId(studentId) && hasAdminPrivileges();
       }
 
       match /scores/{scoreId} {
-        allow get: if isSignedIn() && isValidId(classId) && isValidId(scoreId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId) || isClassTeacher(classId));
-        allow list: if isSignedIn() && isValidId(classId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId) || isClassTeacher(classId));
+        allow get: if isSignedIn() && isValidId(classId) && isValidId(scoreId) && (hasAdminPrivileges() || isClassGuide(classId) || isClassTeacher(classId));
+        allow list: if isSignedIn() && isValidId(classId) && (hasAdminPrivileges() || isClassGuide(classId) || isClassTeacher(classId));
         allow create: if isSignedIn()
           && isValidId(classId) && isValidId(scoreId)
           && isValidScore(incoming(), scoreId)
@@ -581,7 +593,8 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && isValidId(logId)
         && isValidAuditLog(incoming())
-        && isActiveStaff();
+        && isActiveStaff()
+        && callerHasRole(incoming().actorRole);
       allow update, delete: if false;
     }
   }
