@@ -12,6 +12,8 @@ import { exportClassResultsToCsv, exportClassResultsToExcel } from '../lib/expor
 import {
   normalizeArabicText,
   stageDisplayName,
+  subjectMaxForTerm,
+  subjectPassMark,
   termDisplayName,
 } from '../lib/grading';
 import {
@@ -28,6 +30,7 @@ import type {
   TermKey,
   TermLock,
 } from '../types/school';
+import type { PrintTarget } from './PrintViews';
 import { ResultsAnalyticsSection } from './ResultsAnalyticsSection';
 
 type StatusFilter = 'all' | 'pass' | 'fail' | 'incomplete';
@@ -47,6 +50,7 @@ export function ResultsView({
   onPrintStudent,
   onPrintAll,
   onPrintClass,
+  onPrintTarget,
   onToast,
 }: {
   schoolClass: SchoolClass | null;
@@ -62,6 +66,7 @@ export function ResultsView({
   onPrintStudent: (studentId: string) => void;
   onPrintAll: () => void;
   onPrintClass: () => void;
+  onPrintTarget?: (target: Exclude<PrintTarget, null>) => void;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
 }) {
   const [query, setQuery] = useState('');
@@ -70,7 +75,7 @@ export function ResultsView({
   const [pdfBusy, setPdfBusy] = useState(false);
   const [lockBusy, setLockBusy] = useState(false);
 
-  const isAdmin = staff.role === 'admin';
+  const isAdmin = staff.role === 'admin' || staff.role === 'deputy';
   const canPrintAndExport = staff.role === 'admin' || staff.role === 'deputy';
 
   const visibleResults = useMemo(() => {
@@ -228,6 +233,7 @@ export function ResultsView({
         pdfBusy={pdfBusy}
         onPrintStudent={onPrintStudent}
         onPdfStudent={handlePdfStudentClick}
+        onPrintTarget={onPrintTarget}
       />
 
       {/* Main Results Table Panel */}
@@ -288,6 +294,17 @@ export function ResultsView({
                   <Printer className="w-4 h-4 text-[#173f7b]" />
                   <span>كل الشهادات</span>
                 </button>
+                {onPrintTarget && (
+                  <button
+                    type="button"
+                    disabled={summary.totalStudents === 0}
+                    onClick={() => onPrintTarget({ type: 'analytics-full' })}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-slate-800 text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                  >
+                    <Printer className="w-4 h-4 text-[#173f7b]" />
+                    <span>طباعة الإحصائيات</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={summary.totalStudents === 0 || pdfBusy}
@@ -481,14 +498,82 @@ export function ResultsView({
         </div>
       </div>
 
+      {/* Separate Subject Score Sheets (طباعة درجات كل مادة منفصلة) */}
+      {canPrintAndExport && onPrintTarget && subjects.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-xl p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-100">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                طباعة درجات كل مادة منفصلة
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                اختر أي مادة لطباعة كشف درجاتها مستقلّاً مع المتوسط ونسبة النجاح وخانة التوقيع، أو اطبع جميع المواد (كل مادة في صفحة مستقلة).
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={summary.totalStudents === 0}
+              onClick={() => onPrintTarget({ type: 'all-subjects' })}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#173f7b] text-white text-xs font-semibold hover:bg-[#133364] transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
+            >
+              <Printer className="w-4 h-4" />
+              <span>طباعة كل المواد منفصلة</span>
+            </button>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {subjects.map((subj) => {
+              const avg = summary.subjectAverages.find((a) => a.subjectId === subj.id);
+              const maxScore = subjectMaxForTerm(subj, term);
+              const passMark = subjectPassMark(maxScore);
+              return (
+                <div
+                  key={subj.id}
+                  className="border border-slate-200 rounded-lg p-3.5 flex items-center justify-between gap-3 hover:border-slate-300 transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-slate-900 truncate">{subj.name}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 font-mono-num">
+                      القصوى {maxScore} · النجاح {passMark} · المرصودون {avg?.gradedCount ?? 0}/
+                      {summary.totalStudents}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={summary.totalStudents === 0}
+                    onClick={() => onPrintTarget({ type: 'subject', subjectId: subj.id })}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#173f7b] hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-40 shrink-0 whitespace-nowrap"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>طباعة</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Subject Achievement Return (عائد التحصيل لكل مادة) */}
       {subjects.length > 0 && (
         <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="mb-3">
-            <h3 className="text-base font-bold text-slate-900">عائد التحصيل لكل مادة</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              يُحسب المتوسط الفعلي بقسمة مجموع الدرجات على عدد الطلاب المرصودة درجاتهم فقط دون احتساب الدرجات الفارغة كأصفار.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">عائد التحصيل لكل مادة</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                يُحسب المتوسط الفعلي بقسمة مجموع الدرجات على عدد الطلاب المرصودة درجاتهم فقط دون احتساب الدرجات الفارغة كأصفار.
+              </p>
+            </div>
+            {canPrintAndExport && onPrintTarget && (
+              <button
+                type="button"
+                onClick={() => onPrintTarget({ type: 'subject-averages' })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#173f7b] hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>طباعة التقرير</span>
+              </button>
+            )}
           </div>
 
           <div className="overflow-x-auto border border-slate-200 rounded-lg">
@@ -500,6 +585,9 @@ export function ResultsView({
                   <th className="py-2.5 px-3 font-semibold">الدرجة الكاملة</th>
                   <th className="py-2.5 px-3 font-semibold">نسبة التحصيل</th>
                   <th className="py-2.5 px-3 font-semibold">الطلاب المرصودون</th>
+                  {canPrintAndExport && onPrintTarget && (
+                    <th className="py-2.5 px-3 font-semibold">كشف المادة</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -518,6 +606,20 @@ export function ResultsView({
                     <td className="py-2.5 px-3 font-mono-num text-slate-600">
                       {avg.gradedCount} من {avg.totalStudents}
                     </td>
+                    {canPrintAndExport && onPrintTarget && (
+                      <td className="py-2.5 px-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onPrintTarget({ type: 'subject', subjectId: avg.subjectId })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 text-xs font-medium text-[#173f7b] hover:bg-slate-100 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <Printer className="w-3 h-3" />
+                          <span>طباعة</span>
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

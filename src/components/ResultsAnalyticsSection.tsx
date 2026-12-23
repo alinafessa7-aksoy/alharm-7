@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Award, BarChart3, PieChart } from 'lucide-react';
+import { Award, BarChart3, PieChart, Printer } from 'lucide-react';
 import { termDisplayName } from '../lib/grading';
 import type {
   ClassTermSummary,
@@ -8,6 +8,7 @@ import type {
   Subject,
   TermKey,
 } from '../types/school';
+import type { PrintTarget } from './PrintViews';
 
 type ChartTab = 'grades' | 'subjects';
 type TopLimit = 3 | 5 | 10;
@@ -38,6 +39,7 @@ export function ResultsAnalyticsSection({
   pdfBusy,
   onPrintStudent,
   onPdfStudent,
+  onPrintTarget,
 }: {
   schoolClass: SchoolClass;
   subjects: Subject[];
@@ -47,6 +49,7 @@ export function ResultsAnalyticsSection({
   pdfBusy: boolean;
   onPrintStudent: (studentId: string) => void;
   onPdfStudent: (studentId: string) => void;
+  onPrintTarget?: (target: Exclude<PrintTarget, null>) => void;
 }) {
   const [chartTab, setChartTab] = useState<ChartTab>('grades');
   const [topLimit, setTopLimit] = useState<TopLimit>(5);
@@ -211,7 +214,19 @@ export function ResultsAnalyticsSection({
                   {schoolClass.name} · {termDisplayName(term)}
                 </p>
               </div>
-              <PieChart className="w-4 h-4 text-[#173f7b] shrink-0" />
+              <div className="flex items-center gap-2 shrink-0">
+                {canPrintAndExport && onPrintTarget && (
+                  <button
+                    type="button"
+                    onClick={() => onPrintTarget({ type: 'stats' })}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-[#173f7b] hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>طباعة</span>
+                  </button>
+                )}
+                <PieChart className="w-4 h-4 text-[#173f7b] shrink-0" />
+              </div>
             </div>
 
             <div className="py-5 flex flex-col sm:flex-row items-center gap-6">
@@ -321,29 +336,45 @@ export function ResultsAnalyticsSection({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setChartTab('grades')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    chartTab === 'grades'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  توزيع التقديرات
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChartTab('subjects')}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    chartTab === 'subjects'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  تحصيل المواد
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => setChartTab('grades')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      chartTab === 'grades'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    توزيع التقديرات
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChartTab('subjects')}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      chartTab === 'subjects'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    تحصيل المواد
+                  </button>
+                </div>
+                {canPrintAndExport && onPrintTarget && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onPrintTarget(
+                        chartTab === 'grades' ? { type: 'stats' } : { type: 'subject-averages' },
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-[#173f7b] hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>طباعة</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -467,21 +498,33 @@ export function ResultsAnalyticsSection({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-            {([3, 5, 10] as const).map((limitVal) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              {([3, 5, 10] as const).map((limitVal) => (
+                <button
+                  key={limitVal}
+                  type="button"
+                  onClick={() => setTopLimit(limitVal)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    topLimit === limitVal
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  أول {limitVal}
+                </button>
+              ))}
+            </div>
+            {canPrintAndExport && onPrintTarget && analytics.topStudents.length > 0 && (
               <button
-                key={limitVal}
                 type="button"
-                onClick={() => setTopLimit(limitVal)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  topLimit === limitVal
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={() => onPrintTarget({ type: 'top-students', limit: topLimit })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#173f7b] hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
-                أول {limitVal}
+                <Printer className="w-3.5 h-3.5" />
+                <span>طباعة الأوائل</span>
               </button>
-            ))}
+            )}
           </div>
         </div>
 

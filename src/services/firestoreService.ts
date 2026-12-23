@@ -1980,7 +1980,7 @@ export async function syncOfflinePackageToFirestore(
         const targetStudentId = studentIdMap.get(incScore.studentId);
         if (!targetStudentId) continue;
 
-        if (staff.role !== 'admin' && lockedTerms[incScore.term]) {
+        if (staff.role !== 'admin' && staff.role !== 'deputy' && lockedTerms[incScore.term]) {
           result.skippedLockedTerms += 1;
           continue;
         }

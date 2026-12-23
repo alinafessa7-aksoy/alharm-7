@@ -100,10 +100,10 @@ function buildStudentCertificatePagesHtml(
       const scoreColor = r.score !== null && !r.passedSubject ? '#b91c1c' : '#000000';
       return `
       <tr style="background:${rowBg};">
-        <td style="padding:${cellPadY} 8px;font-weight:bold;color:#000000;border-left:1.5px solid #000000;border-bottom:${borderBottom};">${escapeHtml(r.subjectName)}</td>
-        <td style="padding:${cellPadY} 6px;font-weight:600;color:#000000;border-left:1.5px solid #000000;border-bottom:${borderBottom};">${escapeHtml(r.max)}</td>
-        <td style="padding:${cellPadY} 6px;font-weight:600;color:#000000;border-left:1.5px solid #000000;border-bottom:${borderBottom};">${escapeHtml(r.passMark)}</td>
-        <td style="padding:${cellPadY} 6px;font-weight:bold;color:${scoreColor};border-bottom:${borderBottom};">${r.score !== null ? escapeHtml(r.score) : '—'}</td>
+        <td style="width:38%;padding:${cellPadY} 8px;font-weight:bold;color:#000000;text-align:center;vertical-align:middle;border-left:1.5px solid #000000;border-bottom:${borderBottom};box-sizing:border-box;">${escapeHtml(r.subjectName)}</td>
+        <td style="width:21%;padding:${cellPadY} 6px;font-weight:600;color:#000000;text-align:center;vertical-align:middle;border-left:1.5px solid #000000;border-bottom:${borderBottom};box-sizing:border-box;">${escapeHtml(r.max)}</td>
+        <td style="width:20%;padding:${cellPadY} 6px;font-weight:600;color:#000000;text-align:center;vertical-align:middle;border-left:1.5px solid #000000;border-bottom:${borderBottom};box-sizing:border-box;">${escapeHtml(r.passMark)}</td>
+        <td style="width:21%;padding:${cellPadY} 6px;font-weight:bold;color:${scoreColor};text-align:center;vertical-align:middle;border-bottom:${borderBottom};box-sizing:border-box;">${r.score !== null ? escapeHtml(r.score) : '—'}</td>
       </tr>
     `;
     })
@@ -165,54 +165,40 @@ function buildStudentCertificatePagesHtml(
               </div>
             </div>
 
-            <div style="display:grid;grid-template-columns:1fr 196px;gap:12px;align-items:stretch;direction:rtl;">
-              <div style="display:flex;flex-direction:column;">
-                <div style="position:relative;">
+            <div style="display:flex;flex-direction:row;align-items:stretch;gap:12px;width:100%;direction:rtl;box-sizing:border-box;">
+              <div style="flex:1 1 0%;min-width:0;display:flex;flex-direction:column;">
+                <div style="position:relative;width:100%;">
                   <div style="position:absolute;top:36px;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;z-index:0;">
                     <img src="${escapeHtml(logoUrl)}" alt="" style="width:285px;height:285px;object-fit:contain;opacity:0.14;" />
                   </div>
-                  <div style="position:relative;z-index:1;border:2px solid #000000;border-top-left-radius:10px;border-top-right-radius:10px;overflow:hidden;">
-                    <table style="width:100%;border-collapse:collapse;table-layout:fixed;text-align:center;font-size:${rowFontSize};">
-                      <colgroup>
-                        <col style="width:38%;" />
-                        <col style="width:21%;" />
-                        <col style="width:20%;" />
-                        <col style="width:21%;" />
-                      </colgroup>
-                      <thead>
-                        <tr style="background:#bfc3c9;color:#000000;">
-                          <th style="padding:8px 6px;font-weight:bold;border-left:1.5px solid #000000;border-bottom:2px solid #000000;">المادة</th>
-                          <th style="padding:8px 4px;font-weight:bold;border-left:1.5px solid #000000;border-bottom:2px solid #000000;">الدرجة القصوى</th>
-                          <th style="padding:8px 4px;font-weight:bold;border-left:1.5px solid #000000;border-bottom:2px solid #000000;">درجة النجاح</th>
-                          <th style="padding:8px 4px;font-weight:bold;border-bottom:2px solid #000000;">درجة الطالب</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        ${rowsHtml}
-                      </tbody>
-                    </table>
-                  </div>
+                  <table style="position:relative;z-index:1;width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:${rowFontSize};border:2px solid #000000;border-top-left-radius:10px;border-top-right-radius:10px;box-sizing:border-box;">
+                    <thead>
+                      <tr style="background:#bfc3c9;color:#000000;">
+                        <th style="width:38%;padding:8px 6px;font-weight:bold;text-align:center;vertical-align:middle;background:#bfc3c9;border-top-right-radius:8px;border-left:1.5px solid #000000;border-bottom:2px solid #000000;box-sizing:border-box;">المادة</th>
+                        <th style="width:21%;padding:8px 4px;font-weight:bold;text-align:center;vertical-align:middle;background:#bfc3c9;border-left:1.5px solid #000000;border-bottom:2px solid #000000;box-sizing:border-box;">الدرجة القصوى</th>
+                        <th style="width:20%;padding:8px 4px;font-weight:bold;text-align:center;vertical-align:middle;background:#bfc3c9;border-left:1.5px solid #000000;border-bottom:2px solid #000000;box-sizing:border-box;">درجة النجاح</th>
+                        <th style="width:21%;padding:8px 4px;font-weight:bold;text-align:center;vertical-align:middle;background:#bfc3c9;border-top-left-radius:8px;border-bottom:2px solid #000000;box-sizing:border-box;">درجة الطالب</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${rowsHtml}
+                    </tbody>
+                  </table>
                 </div>
 
-                <table style="width:100%;border-collapse:collapse;table-layout:fixed;text-align:center;font-size:13.5px;border:2px solid #000000;margin-top:20px;">
-                  <colgroup>
-                    <col style="width:38%;" />
-                    <col style="width:21%;" />
-                    <col style="width:20%;" />
-                    <col style="width:21%;" />
-                  </colgroup>
+                <table style="width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:13.5px;border:2px solid #000000;margin-top:20px;box-sizing:border-box;">
                   <tbody>
                     <tr style="font-weight:bold;color:#000000;">
-                      <th style="padding:9px 6px;background:#c0c4ca;border-left:1.5px solid #000000;">المجموع</th>
-                      <td style="padding:9px 6px;background:#ffffff;border-left:1.5px solid #000000;">${escapeHtml(item.max)}</td>
-                      <td style="padding:9px 6px;background:#ffffff;border-left:1.5px solid #000000;">${escapeHtml(totalPass)}</td>
-                      <td style="padding:9px 6px;background:#ffffff;">${escapeHtml(item.sum)}</td>
+                      <th style="width:38%;padding:9px 6px;text-align:center;vertical-align:middle;background:#c0c4ca;border-left:1.5px solid #000000;box-sizing:border-box;">المجموع</th>
+                      <td style="width:21%;padding:9px 6px;text-align:center;vertical-align:middle;background:#ffffff;border-left:1.5px solid #000000;box-sizing:border-box;">${escapeHtml(item.max)}</td>
+                      <td style="width:20%;padding:9px 6px;text-align:center;vertical-align:middle;background:#ffffff;border-left:1.5px solid #000000;box-sizing:border-box;">${escapeHtml(totalPass)}</td>
+                      <td style="width:21%;padding:9px 6px;text-align:center;vertical-align:middle;background:#ffffff;box-sizing:border-box;">${escapeHtml(item.sum)}</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
 
-              <div style="display:flex;flex-direction:column;gap:14px;padding-top:8px;">
+              <div style="flex:0 0 185px;width:185px;min-width:0;display:flex;flex-direction:column;gap:14px;padding-top:8px;">
                 <div style="display:flex;flex-direction:column;gap:10px;background:#f1f2f4;border-radius:20px;padding:20px 11px;">
                   ${metricStrip('الترتيب :', item.rank !== null ? String(item.rank) : '—')}
                   ${metricStrip('النسبة :', item.complete ? `${item.ratio.toFixed(1)}%` : '—')}

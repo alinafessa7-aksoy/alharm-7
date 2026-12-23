@@ -71,7 +71,7 @@ export function ScoreEntryView({
   const [editingName, setEditingName] = useState(false);
   const [editStudentName, setEditStudentName] = useState('');
 
-  const isLockedForUser = isTermLocked && staff.role !== 'admin';
+  const isLockedForUser = isTermLocked && staff.role !== 'admin' && staff.role !== 'deputy';
 
   // Reset selected student cleanly when class changes
   useEffect(() => {

@@ -255,14 +255,10 @@ export default function App() {
     let unsubAccounts: () => void = () => {};
     let unsubLogs: () => void = () => {};
 
-    if (session.staff.role === 'admin') {
+    if (session.staff.role === 'admin' || session.staff.role === 'deputy') {
       unsubClasses = subscribeClassesForAdmin(setClasses);
       unsubAccounts = subscribeStaffAccounts(setStaffAccounts);
       unsubLogs = subscribeAuditLogs(setAuditLogs);
-    } else if (session.staff.role === 'deputy') {
-      unsubClasses = subscribeClassesForAdmin(setClasses);
-      setStaffAccounts([]);
-      setAuditLogs([]);
     } else {
       unsubClasses = subscribeClassesForGuide(session.assignedClassIds, setClasses);
       setStaffAccounts([]);
@@ -425,7 +421,12 @@ export default function App() {
   }
 
   async function handleToggleTermLock() {
-    if (!selectedClass || session.status !== 'authorized' || session.staff.role !== 'admin') return;
+    if (
+      !selectedClass ||
+      session.status !== 'authorized' ||
+      (session.staff.role !== 'admin' && session.staff.role !== 'deputy')
+    )
+      return;
     const nextLocked = !isCurrentTermLocked;
     try {
       const result = await toggleTermLock(selectedClass.id, term, nextLocked, session.staff);
@@ -468,13 +469,14 @@ export default function App() {
   }
 
   const isAdmin = session.staff.role === 'admin';
+  const hasFullAdmin = session.staff.role === 'admin' || session.staff.role === 'deputy';
   const isTeacher = session.staff.role === 'teacher';
-  const canManageAcademics = session.staff.role === 'admin' || session.staff.role === 'deputy';
+  const canManageAcademics = hasFullAdmin;
   const roleLabel =
     session.staff.role === 'admin'
       ? 'المدير والمشرف'
       : session.staff.role === 'deputy'
-        ? 'وكيل المدرسة'
+        ? 'وكيل المدرسة (صلاحيات كاملة)'
         : session.staff.role === 'teacher'
           ? 'معلم مادة'
           : 'مرشد صف معتمد';
@@ -488,7 +490,7 @@ export default function App() {
           ? [
               {
                 id: 'admin' as const,
-                label: isAdmin ? 'لوحة الإدارة' : 'إدارة الصفوف والطلاب',
+                label: 'لوحة الإدارة',
                 icon: Settings,
               },
             ]
@@ -842,6 +844,7 @@ export default function App() {
                 onPrintStudent={(studentId) => setPrintTarget({ type: 'student', studentId })}
                 onPrintAll={() => setPrintTarget({ type: 'all-students' })}
                 onPrintClass={() => setPrintTarget({ type: 'class' })}
+                onPrintTarget={(target) => setPrintTarget(target)}
                 onToast={pushToast}
               />
             )}
@@ -860,7 +863,7 @@ export default function App() {
                 onSelectClass={setSelectedClassId}
                 onToast={pushToast}
                 onConfirm={setConfirmState}
-                onOpenWorkspace={isAdmin ? () => setWorkspaceOpen(true) : undefined}
+                onOpenWorkspace={hasFullAdmin ? () => setWorkspaceOpen(true) : undefined}
               />
             )}
           </main>
@@ -896,7 +899,7 @@ export default function App() {
             onToast={pushToast}
           />
         )}
-        {isAdmin && (
+        {hasFullAdmin && (
           <GoogleWorkspaceDialog
             open={workspaceOpen}
             onClose={() => setWorkspaceOpen(false)}

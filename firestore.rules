@@ -77,6 +77,10 @@ service cloud.firestore {
         && staffAccountData(sessionData().accountId).role == 'deputy';
     }
 
+    function hasAdminPrivileges() {
+      return isAdmin() || isActiveDeputy();
+    }
+
     function isActiveGuide() {
       return isActiveStaffSession()
         && staffAccountData(sessionData().accountId).role == 'guide';
@@ -88,7 +92,7 @@ service cloud.firestore {
     }
 
     function isActiveStaff() {
-      return isAdmin() || isActiveDeputy() || isActiveGuide() || isActiveTeacher();
+      return hasAdminPrivileges() || isActiveGuide() || isActiveTeacher();
     }
 
     function isClassGuide(classId) {
@@ -291,12 +295,12 @@ service cloud.firestore {
 
     match /schoolSettings/{settingId} {
       allow get: if isSignedIn() && isValidId(settingId) && isActiveStaff();
-      allow list: if isAdmin();
+      allow list: if hasAdminPrivileges();
       allow create, update: if isSignedIn()
         && isValidId(settingId)
         && settingId == 'main'
         && isValidSchoolSettings(incoming())
-        && isAdmin();
+        && hasAdminPrivileges();
       allow delete: if false;
     }
 
@@ -320,14 +324,14 @@ service cloud.firestore {
     }
 
     match /staffAccounts/{accountId} {
-      allow get: if isSignedIn() && isValidId(accountId) && isAdmin();
-      allow list: if isAdmin();
+      allow get: if isSignedIn() && isValidId(accountId) && hasAdminPrivileges();
+      allow list: if hasAdminPrivileges();
       allow create: if isSignedIn()
         && isValidId(accountId)
         && isValidStaffAccount(incoming())
         && incoming().createdAt == request.time
         && incoming().createdBy == request.auth.uid
-        && isAdmin();
+        && hasAdminPrivileges();
       allow update: if isSignedIn()
         && isValidId(accountId)
         && isValidStaffAccount(incoming())
@@ -335,7 +339,7 @@ service cloud.firestore {
         && incoming().createdBy == existing().createdBy
         && (
           (
-            isAdmin()
+            hasAdminPrivileges()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'username', 'normalizedUsername', 'displayName', 'role', 'assignedClassIds',
               'assignedSubjectIdsByClass', 'currentCredHash', 'active', 'updatedAt'
@@ -350,18 +354,18 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/staffAuth/$(incoming().currentCredHash)).data.accountId == accountId
           )
         );
-      allow delete: if isSignedIn() && isValidId(accountId) && isAdmin();
+      allow delete: if isSignedIn() && isValidId(accountId) && hasAdminPrivileges();
     }
 
     match /staffAuth/{credHash} {
       allow get: if isSignedIn() && isValidSha256(credHash);
-      allow list: if isAdmin();
+      allow list: if hasAdminPrivileges();
       allow create: if isSignedIn()
         && isValidSha256(credHash)
         && isValidStaffAuthLookup(incoming())
         && incoming().createdAt == request.time
         && (
-          isAdmin()
+          hasAdminPrivileges()
           || (
             isActiveStaffSession()
             && incoming().accountId == sessionData().accountId
@@ -387,11 +391,11 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'username', 'displayName', 'role', 'assignedClassIds', 'assignedSubjectIdsByClass', 'active', 'updatedAt'
         ])
-        && isAdmin();
+        && hasAdminPrivileges();
       allow delete: if isSignedIn()
         && isValidSha256(credHash)
         && (
-          isAdmin()
+          hasAdminPrivileges()
           || (
             isActiveStaffSession()
             && credHash == sessionData().credHash
@@ -405,8 +409,8 @@ service cloud.firestore {
     }
 
     match /staffSessions/{uid} {
-      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || hasAdminPrivileges());
+      allow list: if hasAdminPrivileges();
       allow create: if isSignedIn()
         && isValidId(uid)
         && isOwner(uid)
@@ -434,13 +438,12 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/staffAccounts/$(incoming().accountId))
         && getAfter(/databases/$(database)/documents/staffAccounts/$(incoming().accountId)).data.active == true
         && getAfter(/databases/$(database)/documents/staffAccounts/$(incoming().accountId)).data.currentCredHash == incoming().credHash;
-      allow delete: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow delete: if isSignedIn() && isValidId(uid) && (isOwner(uid) || hasAdminPrivileges());
     }
 
     match /classes/{classId} {
-      allow get: if isSignedIn() && isValidId(classId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId) || isClassTeacher(classId));
-      allow list: if isAdmin()
-        || isActiveDeputy()
+      allow get: if isSignedIn() && isValidId(classId) && (hasAdminPrivileges() || isClassGuide(classId) || isClassTeacher(classId));
+      allow list: if hasAdminPrivileges()
         || (
           (isActiveGuide() || isActiveTeacher())
           && (resource.id in staffAccountData(sessionData().accountId).assignedClassIds)
@@ -449,28 +452,28 @@ service cloud.firestore {
         && isValidId(classId)
         && isValidSchoolClass(incoming())
         && incoming().createdAt == request.time
-        && (isAdmin() || isActiveDeputy());
+        && hasAdminPrivileges();
       allow update: if isSignedIn()
         && isValidId(classId)
         && isValidSchoolClass(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'stage', 'order', 'updatedAt'])
-        && (isAdmin() || isActiveDeputy());
-      allow delete: if isSignedIn() && isValidId(classId) && isAdmin();
+        && hasAdminPrivileges();
+      allow delete: if isSignedIn() && isValidId(classId) && hasAdminPrivileges();
 
       match /termLocks/{termId} {
-        allow get: if isSignedIn() && isValidId(classId) && (termId in ['first', 'last']) && (isAdmin() || isActiveDeputy() || isClassGuide(classId) || isClassTeacher(classId));
-        allow list: if isSignedIn() && isValidId(classId) && (isAdmin() || isActiveDeputy() || isClassGuide(classId) || isClassTeacher(classId));
+        allow get: if isSignedIn() && isValidId(classId) && (termId in ['first', 'last']) && (hasAdminPrivileges() || isClassGuide(classId) || isClassTeacher(classId));
+        allow list: if isSignedIn() && isValidId(classId) && (hasAdminPrivileges() || isClassGuide(classId) || isClassTeacher(classId));
         allow create, update: if isSignedIn()
           && isValidId(classId)
           && (termId in ['first', 'last'])
           && isValidTermLock(incoming(), termId)
-          && isAdmin()
+          && hasAdminPrivileges()
           && (
             exists(/databases/$(database)/documents/classes/$(classId))
             || existsAfter(/databases/$(database)/documents/classes/$(classId))
           );
-        allow delete: if isSignedIn() && isValidId(classId) && (termId in ['first', 'last']) && isAdmin();
+        allow delete: if isSignedIn() && isValidId(classId) && (termId in ['first', 'last']) && hasAdminPrivileges();
       }
 
       match /subjects/{subjectId} {
@@ -531,8 +534,8 @@ service cloud.firestore {
           && isValidScore(incoming(), scoreId)
           && incoming().createdAt == request.time
           && (
-            isAdmin()
-            || ((isActiveDeputy() || isClassGuide(classId)) && !isTermLocked(classId, incoming().term))
+            hasAdminPrivileges()
+            || (isClassGuide(classId) && !isTermLocked(classId, incoming().term))
             || (
               isClassTeacher(classId)
               && !isTermLocked(classId, incoming().term)
@@ -551,11 +554,7 @@ service cloud.firestore {
           && incoming().studentId == existing().studentId
           && incoming().term == existing().term
           && (
-            isAdmin()
-            || (
-              isActiveDeputy()
-              && !isTermLocked(classId, incoming().term)
-            )
+            hasAdminPrivileges()
             || (
               isClassGuide(classId)
               && !isTermLocked(classId, incoming().term)
@@ -572,13 +571,13 @@ service cloud.firestore {
               && incoming().values.diff(existing().values).affectedKeys().hasOnly(allowedTeacherSubjectIds(classId))
             )
           );
-        allow delete: if isSignedIn() && isValidId(classId) && isValidId(scoreId) && (isAdmin() || isActiveDeputy());
+        allow delete: if isSignedIn() && isValidId(classId) && isValidId(scoreId) && hasAdminPrivileges();
       }
     }
 
     match /auditLogs/{logId} {
-      allow get: if isSignedIn() && isValidId(logId) && isAdmin();
-      allow list: if isAdmin();
+      allow get: if isSignedIn() && isValidId(logId) && hasAdminPrivileges();
+      allow list: if hasAdminPrivileges();
       allow create: if isSignedIn()
         && isValidId(logId)
         && isValidAuditLog(incoming())

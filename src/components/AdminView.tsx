@@ -113,7 +113,7 @@ export function AdminView({
   onConfirm: (state: ConfirmState) => void;
   onOpenWorkspace?: () => void;
 }) {
-  const isAdmin = staff.role === 'admin';
+  const isAdmin = staff.role === 'admin' || staff.role === 'deputy';
   const [tab, setTab] = useState<AdminTab>('academic');
   const [expandedClassId, setExpandedClassId] = useState<string | null>(null);
   const [detailSection, setDetailSection] = useState<'subjects' | 'students' | null>(null);
@@ -1512,7 +1512,7 @@ export function AdminView({
                     staffAccounts.map((acc) => {
                       let scopeText = '—';
                       if (acc.role === 'deputy') {
-                        scopeText = 'جميع الصفوف (صلاحيات وكيل)';
+                        scopeText = 'جميع الصفوف (كامل صلاحيات المدير)';
                       } else if (acc.role === 'teacher') {
                         const subjMap = acc.assignedSubjectIdsByClass || {};
                         const parts = Object.entries(subjMap).map(([cid, subIds]) => {

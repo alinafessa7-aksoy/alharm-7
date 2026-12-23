@@ -41,6 +41,7 @@
 
   html,
   body {
+    width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
@@ -53,9 +54,13 @@
 
   .print-only {
     display: block !important;
+    width: 100% !important;
   }
 
   .print-page {
+    width: 100%;
+    max-width: 196mm;
+    box-sizing: border-box;
     margin: 0 auto;
     padding: 0;
     background: #ffffff;
@@ -72,9 +77,11 @@
   }
 
   .cert-page {
-    width: 196mm !important;
-    height: 281mm !important;
-    max-width: none !important;
+    width: 100% !important;
+    max-width: 196mm !important;
+    height: 277mm !important;
+    box-sizing: border-box !important;
+    margin: 0 auto !important;
     overflow: hidden;
   }
 }
