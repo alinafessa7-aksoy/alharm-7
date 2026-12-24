@@ -24,6 +24,20 @@ export function normalizeArabicText(value: string): string {
     .toLowerCase();
 }
 
+export function compareArabicNames(a: string, b: string): number {
+  const normA = normalizeArabicText(a);
+  const normB = normalizeArabicText(b);
+  return normA.localeCompare(normB, 'ar') || String(a).localeCompare(String(b), 'ar');
+}
+
+export function sortByAcademicRank(a: ComputedStudentResult, b: ComputedStudentResult): number {
+  if (a.rank !== null && b.rank !== null && a.rank !== b.rank) return a.rank - b.rank;
+  if (a.rank !== null && b.rank === null) return -1;
+  if (a.rank === null && b.rank !== null) return 1;
+  if (a.rank !== null && b.rank !== null && b.ratio !== a.ratio) return b.ratio - a.ratio;
+  return compareArabicNames(a.student.name, b.student.name);
+}
+
 export function termDisplayName(term: TermKey): string {
   return term === 'first' ? 'الفترة الأولى' : 'الفترة الأخيرة';
 }

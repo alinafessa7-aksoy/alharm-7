@@ -1,6 +1,8 @@
 import { Briefcase, ClipboardPenLine } from 'lucide-react';
 import {
+  compareArabicNames,
   resolveHeaderForClass,
+  sortByAcademicRank,
   subjectMaxForTerm,
   subjectPassMark,
   termDisplayName,
@@ -817,7 +819,9 @@ function SubjectSheetPage({
   const maxScore = subjectMaxForTerm(subject, term);
   const passMark = subjectPassMark(maxScore);
 
-  const ordered = [...summary.results].sort((a, b) => a.listIndex - b.listIndex);
+  const ordered = [...summary.results].sort((a, b) =>
+    compareArabicNames(a.student.name, b.student.name),
+  );
   const subjectEntries = ordered.map((item, idx) => {
     const row = item.rows.find((r) => r.subjectId === subject.id);
     return {
@@ -1206,11 +1210,7 @@ function TopStudentsReportPage({
   const header = resolveHeaderForClass(settings, schoolClass);
   const completeResults = summary.results
     .filter((r) => r.complete && r.max > 0)
-    .sort((a, b) => {
-      if (a.rank !== null && b.rank !== null && a.rank !== b.rank) return a.rank - b.rank;
-      if (b.ratio !== a.ratio) return b.ratio - a.ratio;
-      return a.listIndex - b.listIndex;
-    });
+    .sort(sortByAcademicRank);
   const passedRanked = completeResults.filter((r) => r.passedAll);
   const topList = (passedRanked.length > 0 ? passedRanked : completeResults).slice(0, limit);
 
@@ -1591,12 +1591,7 @@ export function PrintViews({
     );
   }
 
-  const rankedResults = [...summary.results].sort((a, b) => {
-    if (a.rank !== null && b.rank !== null) return a.rank - b.rank;
-    if (a.rank !== null) return -1;
-    if (b.rank !== null) return 1;
-    return a.listIndex - b.listIndex;
-  });
+  const rankedResults = [...summary.results].sort(sortByAcademicRank);
 
   if (target.type === 'all-students') {
     const gradedItems = rankedResults.filter((item) => item.rows.some((r) => r.score !== null));

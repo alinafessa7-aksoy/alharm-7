@@ -24,7 +24,7 @@ import {
   runFirestoreWrite,
 } from '../lib/firebase';
 import { setServerPendingWrites } from '../lib/offlineSyncState';
-import { normalizeArabicText, subjectMaxForTerm } from '../lib/grading';
+import { compareArabicNames, normalizeArabicText, subjectMaxForTerm } from '../lib/grading';
 import {
   BOOTSTRAP_ADMIN_EMAIL,
   DEFAULT_SCHOOL_SETTINGS,
@@ -483,7 +483,10 @@ export function subscribeClassBundle(
     (snap) => {
       pendingFlags.stud = snap.metadata.hasPendingWrites;
       publishPending();
-      onStudents(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Student, 'id'>) })));
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<Student, 'id'>) }))
+        .sort((a, b) => compareArabicNames(a.name, b.name));
+      onStudents(list);
     },
     (error) => handleFirestoreError(error, OperationType.LIST, `classes/${classId}/students`),
   );

@@ -1,6 +1,6 @@
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
-import { resolveHeaderForClass, termDisplayName } from './grading';
+import { resolveHeaderForClass, sortByAcademicRank, termDisplayName } from './grading';
 import type {
   ClassTermSummary,
   ComputedStudentResult,
@@ -313,12 +313,7 @@ function buildClassSheetHtml(
 ): string {
   const header = resolveHeaderForClass(settings, schoolClass);
   const termLabel = termDisplayName(term);
-  const rankedResults = [...summary.results].sort((a, b) => {
-    if (a.rank !== null && b.rank !== null) return a.rank - b.rank;
-    if (a.rank !== null) return -1;
-    if (b.rank !== null) return 1;
-    return a.listIndex - b.listIndex;
-  });
+  const rankedResults = [...summary.results].sort(sortByAcademicRank);
 
   const subjectHeaders = subjects
     .map((s) => `<th style="border:1px solid #94a3b8;padding:6px 5px;">${escapeHtml(s.name)}</th>`)

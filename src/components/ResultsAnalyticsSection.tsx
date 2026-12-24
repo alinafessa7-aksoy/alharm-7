@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Award, BarChart3, PieChart, Printer } from 'lucide-react';
-import { termDisplayName } from '../lib/grading';
+import { sortByAcademicRank, termDisplayName } from '../lib/grading';
 import type {
   ClassTermSummary,
   ComputedStudentResult,
@@ -144,11 +144,7 @@ export function ResultsAnalyticsSection({
       };
     });
 
-    const rankedComplete: ComputedStudentResult[] = [...completeResults].sort((a, b) => {
-      if (a.rank !== null && b.rank !== null && a.rank !== b.rank) return a.rank - b.rank;
-      if (b.ratio !== a.ratio) return b.ratio - a.ratio;
-      return a.listIndex - b.listIndex;
-    });
+    const rankedComplete: ComputedStudentResult[] = [...completeResults].sort(sortByAcademicRank);
 
     const passedRanked = rankedComplete.filter((r) => r.passedAll);
     const topStudentsSource = passedRanked.length > 0 ? passedRanked : rankedComplete;

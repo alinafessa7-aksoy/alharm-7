@@ -769,6 +769,12 @@ export function buildOfflineDesktopHtml(
           .toLowerCase();
       }
 
+      function compareArabicNames(a, b) {
+        var na = normalizeArabic(a);
+        var nb = normalizeArabic(b);
+        return na.localeCompare(nb, 'ar') || String(a || '').localeCompare(String(b || ''), 'ar');
+      }
+
       function makeId(prefix) {
         return (prefix + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)).replace(/[^a-zA-Z0-9_-]/g, '');
       }
@@ -959,7 +965,7 @@ export function buildOfflineDesktopHtml(
           return { results: [], subjectAverages: [], totalStudents: 0, completeCount: 0, passedCount: 0, failedCount: 0 };
         }
         var subjects = (cls.subjects || []).slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
-        var students = (cls.students || []).slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+        var students = (cls.students || []).slice().sort(function (a, b) { return compareArabicNames(a.name, b.name); });
         var hasSubjects = subjects.length > 0;
 
         var results = students.map(function (st, idx) {
@@ -1874,7 +1880,7 @@ export function buildOfflineDesktopHtml(
               '</div>' +
             '</div>';
         } else if (detailCls && state.detailSection === 'students') {
-          var studRows = (detailCls.students || []).slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); }).map(function (st, idx) {
+          var studRows = (detailCls.students || []).slice().sort(function (a, b) { return compareArabicNames(a.name, b.name); }).map(function (st, idx) {
             if (state.editingAdminStudentId === st.id) {
               return '<tr>' +
                 '<td class="num">' + (idx + 1) + '</td>' +

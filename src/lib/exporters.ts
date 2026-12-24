@@ -8,7 +8,7 @@ import {
   type Subject,
   type TermKey,
 } from '../types/school';
-import { resolveHeaderForClass, termDisplayName } from './grading';
+import { resolveHeaderForClass, sortByAcademicRank, termDisplayName } from './grading';
 
 function xmlEsc(value: string | number): string {
   return String(value)
@@ -57,12 +57,7 @@ export function buildClassResultsExcelBlob(
     'ملاحظات مرشد الصف',
   ];
 
-  const sortedResults = [...summary.results].sort((a, b) => {
-    if (a.rank !== null && b.rank !== null) return a.rank - b.rank;
-    if (a.rank !== null) return -1;
-    if (b.rank !== null) return 1;
-    return a.listIndex - b.listIndex;
-  });
+  const sortedResults = [...summary.results].sort(sortByAcademicRank);
 
   const rowsXml = sortedResults
     .map((item) => {
@@ -228,7 +223,7 @@ export function exportClassResultsToCsv(
 
   const lines: string[] = [headers.map(csvCell).join(',')];
 
-  for (const item of summary.results) {
+  for (const item of [...summary.results].sort(sortByAcademicRank)) {
     lines.push(
       [
         item.rank ?? '—',

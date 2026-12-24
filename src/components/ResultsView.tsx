@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import { exportClassResultsToCsv, exportClassResultsToExcel } from '../lib/exporters';
 import {
+  compareArabicNames,
   normalizeArabicText,
+  sortByAcademicRank,
   stageDisplayName,
   subjectMaxForTerm,
   subjectPassMark,
@@ -92,25 +94,17 @@ export function ResultsView({
 
     return [...filtered].sort((a, b) => {
       if (sortMode === 'rank') {
-        if (a.rank !== null && b.rank !== null) return a.rank - b.rank;
-        if (a.rank !== null) return -1;
-        if (b.rank !== null) return 1;
-        return a.listIndex - b.listIndex;
+        return sortByAcademicRank(a, b);
       }
       if (sortMode === 'name') {
-        return a.student.name.localeCompare(b.student.name, 'ar');
+        return compareArabicNames(a.student.name, b.student.name);
       }
-      return a.listIndex - b.listIndex;
+      return (a.student.order || 0) - (b.student.order || 0) || compareArabicNames(a.student.name, b.student.name);
     });
   }, [summary.results, query, statusFilter, sortMode]);
 
   const gradedResults = useMemo(() => {
-    const sortedByRank = [...summary.results].sort((a, b) => {
-      if (a.rank !== null && b.rank !== null) return a.rank - b.rank;
-      if (a.rank !== null) return -1;
-      if (b.rank !== null) return 1;
-      return a.listIndex - b.listIndex;
-    });
+    const sortedByRank = [...summary.results].sort(sortByAcademicRank);
     return sortedByRank.filter((item) => item.rows.some((r) => r.score !== null));
   }, [summary.results]);
 
