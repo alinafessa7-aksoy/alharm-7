@@ -619,10 +619,10 @@ export function AdminView({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0 max-w-full">
       {/* Admin Sub-navigation Tabs (Admin sees all 4; Deputy sees Academics only) */}
       {isAdmin && (
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit max-w-full">
           {(
             [
               ['academic', 'الصفوف والمواد والطلاب'],

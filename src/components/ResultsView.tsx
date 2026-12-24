@@ -237,7 +237,7 @@ export function ResultsView({
       />
 
       {/* Main Results Table Panel */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5">
+      <div className="bg-white border border-slate-200 rounded-xl p-5 min-w-0 max-w-full">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div>
             <div className="flex flex-wrap items-center gap-2">

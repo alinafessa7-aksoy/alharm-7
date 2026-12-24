@@ -134,6 +134,10 @@ export function buildOfflineDesktopHtml(
       --warn-fg: #92400e;
     }
     * { box-sizing: border-box; }
+    html, body {
+      max-width: 100%;
+      overflow-x: hidden;
+    }
     body {
       margin: 0;
       font-family: Tahoma, "Segoe UI", Arial, sans-serif;
@@ -198,6 +202,9 @@ export function buildOfflineDesktopHtml(
     /* App Shell (mirrors phone/web App.tsx) */
     .shell {
       min-height: 100vh;
+      width: 100%;
+      max-width: 100%;
+      overflow-x: clip;
       display: flex;
       flex-direction: column;
     }
@@ -207,16 +214,19 @@ export function buildOfflineDesktopHtml(
       position: sticky;
       top: 0;
       z-index: 30;
+      width: 100%;
+      overflow-x: clip;
     }
     .topbar-inner {
-      max-width: 1440px;
+      max-width: 1280px;
+      width: 100%;
       margin: 0 auto;
       padding: 0 20px;
       height: 64px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 20px;
+      gap: 14px;
     }
     .brand {
       display: flex;
@@ -291,10 +301,11 @@ export function buildOfflineDesktopHtml(
 
     .workspace {
       flex: 1;
-      max-width: 1440px;
+      max-width: 1280px;
       width: 100%;
       margin: 0 auto;
       display: flex;
+      overflow-x: clip;
     }
     .sidebar {
       width: 248px;
@@ -345,6 +356,8 @@ export function buildOfflineDesktopHtml(
     .main-area {
       flex: 1;
       min-width: 0;
+      max-width: 100%;
+      overflow-x: clip;
       padding: 20px 24px;
       display: flex;
       flex-direction: column;
@@ -444,6 +457,11 @@ export function buildOfflineDesktopHtml(
       grid-template-columns: 300px 1fr;
       gap: 16px;
       align-items: start;
+      width: 100%;
+      min-width: 0;
+    }
+    .grid-scores > * {
+      min-width: 0;
     }
     @media (max-width: 900px) {
       .grid-scores { grid-template-columns: 1fr; }

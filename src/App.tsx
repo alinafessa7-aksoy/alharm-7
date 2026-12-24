@@ -509,17 +509,17 @@ export default function App() {
 
   return (
     <>
-      <div className="no-print min-h-screen bg-slate-50 flex flex-col">
+      <div className="no-print min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 flex flex-col">
         {/* Top Bar: 3 distinct zones with clean whitespace */}
-        <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
-          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+        <header className="bg-white border-b border-slate-200 sticky top-0 z-30 w-full overflow-x-clip">
+          <div className="max-w-[1280px] w-full mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3 lg:gap-5">
             {/* Zone 1: Brand + Context */}
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen((v) => !v)}
                 aria-label="القائمة الرئيسية"
-                className="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
               >
                 {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
               </button>
@@ -535,7 +535,7 @@ export default function App() {
             </div>
 
             {/* Zone 2: Horizontal Primary Navigation (desktop) */}
-            <nav className="hidden md:flex items-center gap-2">
+            <nav className="hidden lg:flex items-center gap-1.5 shrink-0">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeView === item.id;
@@ -544,13 +544,13 @@ export default function App() {
                     key={item.id}
                     type="button"
                     onClick={() => setView(item.id)}
-                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs xl:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       active
                         ? 'bg-[#173f7b] text-white'
                         : 'text-slate-700 hover:bg-slate-100'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className="w-4 h-4 shrink-0" />
                     <span>{item.label}</span>
                   </button>
                 );
@@ -558,17 +558,17 @@ export default function App() {
             </nav>
 
             {/* Zone 3: End Actions */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <PWAInstallButton compact />
               {!isTeacher && (
                 <button
                   type="button"
                   onClick={() => setOfflineSyncOpen(true)}
                   aria-label="نسخة الكمبيوتر والمزامنة"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-[#173f7b] hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-2.5 xl:px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-[#173f7b] hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <Laptop className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">نسخة الكمبيوتر والمزامنة</span>
+                  <Laptop className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden xl:inline">نسخة الكمبيوتر والمزامنة</span>
                 </button>
               )}
               {!isAdmin && (
@@ -576,18 +576,18 @@ export default function App() {
                   type="button"
                   onClick={() => setPasscodeDialogOpen(true)}
                   aria-label="تغيير كلمة السر"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-[#173f7b] hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-2.5 xl:px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-[#173f7b] hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">تغيير كلمة السر</span>
+                  <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden xl:inline">تغيير كلمة السر</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <LogOut className="w-4 h-4" />
+                <LogOut className="w-4 h-4 shrink-0" />
                 <span>خروج</span>
               </button>
             </div>
@@ -650,9 +650,9 @@ export default function App() {
         )}
 
         {/* Workspace Shell */}
-        <div className="flex-1 max-w-[1440px] w-full mx-auto flex">
+        <div className="flex-1 max-w-[1280px] w-full mx-auto flex overflow-x-clip">
           {/* Fixed 248px Desktop Sidebar */}
-          <aside className="hidden lg:flex w-[248px] shrink-0 border-l border-slate-200 bg-white flex-col justify-between p-5">
+          <aside className="hidden lg:flex w-[240px] shrink-0 border-l border-slate-200 bg-white flex-col justify-between p-5">
             <div className="space-y-6">
               <div>
                 <div className="text-xs font-semibold text-slate-400 mb-2">أقسام النظام</div>
@@ -733,11 +733,11 @@ export default function App() {
           </aside>
 
           {/* Main Content Area */}
-          <main className="flex-1 min-w-0 p-4 sm:p-6 space-y-6">
+          <main className="flex-1 min-w-0 max-w-full overflow-x-clip p-4 sm:p-6 space-y-6">
             {/* Shared Class + Term Selector Toolbar (hidden on Admin/Academic Dashboard) */}
             {activeView !== 'admin' && (
-              <section className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex flex-wrap items-center gap-4">
+              <section className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4 min-w-0 max-w-full">
+                <div className="flex flex-wrap items-center gap-4 min-w-0">
                   <div>
                     <label htmlFor="class_picker" className="block text-xs font-semibold text-slate-500 mb-1">
                       الصف الدراسي

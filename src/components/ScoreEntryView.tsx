@@ -390,9 +390,9 @@ export function ScoreEntryView({
   }
 
   return (
-    <div className="grid lg:grid-cols-12 gap-6 items-start">
+    <div className="grid lg:grid-cols-12 gap-6 items-start w-full min-w-0">
       {/* Right column: Smart Student Selector + Inline Add Student */}
-      <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4">
+      <div className="lg:col-span-4 min-w-0 bg-white border border-slate-200 rounded-xl p-4">
         <div className="flex items-center justify-between gap-2 mb-3">
           <div>
             <h2 className="text-base font-bold text-slate-900">قائمة الطلاب</h2>
@@ -499,7 +499,7 @@ export function ScoreEntryView({
       </div>
 
       {/* Left column: Score Entry Form */}
-      <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6">
+      <div className="lg:col-span-8 min-w-0 bg-white border border-slate-200 rounded-xl p-6">
         {selectedStudent && (
           <form onSubmit={handleSave}>
             <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-100">
@@ -535,7 +535,7 @@ export function ScoreEntryView({
                         }
                       }}
                       aria-label="تعديل اسم الطالب"
-                      className="px-3 py-1.5 text-base font-bold text-slate-900 border border-[#173f7b]/40 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#173f7b]/25 min-w-[220px]"
+                      className="px-3 py-1.5 text-base font-bold text-slate-900 border border-[#173f7b]/40 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#173f7b]/25 w-full sm:w-auto sm:min-w-[220px] max-w-full"
                     />
                     <button
                       type="button"
