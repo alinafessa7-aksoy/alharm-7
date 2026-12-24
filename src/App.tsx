@@ -158,10 +158,12 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Verify Firestore connectivity on startup & auto-sync pending writes on reconnect
+  // Verify Firestore connectivity on startup & continuously auto-sync pending writes
   useEffect(() => {
     let active = true;
-    const runProbe = async (force = false) => {
+    let lastResumeSyncAt = 0;
+
+    const runProbe = async (force = false, runConnectionTest = true) => {
       const online = typeof navigator === 'undefined' ? true : navigator.onLine;
       setOnlineStatus(online);
       await syncFirestoreNetworkState(online);
@@ -171,22 +173,43 @@ export default function App() {
           pushToast('success', 'تمت المزامنة التلقائية لجميع التعديلات المحفوظة محلياً.');
         }
       }
-      await testConnection(force);
+      if (runConnectionTest) {
+        await testConnection(force);
+      }
     };
-    void runProbe(false);
+
+    void runProbe(false, true);
+
     const handleOnline = () => {
-      void runProbe(true);
+      void runProbe(true, true);
     };
     const handleOffline = () => {
       setOnlineStatus(false);
       void syncFirestoreNetworkState(false);
     };
+    const handleResume = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastResumeSyncAt < 2000) return;
+      lastResumeSyncAt = now;
+      if (navigator.onLine) {
+        void runProbe(false, false);
+      }
+    };
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('pageshow', handleResume);
+    document.addEventListener('visibilitychange', handleResume);
+
     return () => {
       active = false;
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('pageshow', handleResume);
+      document.removeEventListener('visibilitychange', handleResume);
     };
   }, [pushToast]);
 

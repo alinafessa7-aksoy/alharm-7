@@ -74,6 +74,31 @@ export const db = createFirestoreClient();
 
 let networkDisabledByOfflineEvent = false;
 let syncInFlight: Promise<boolean> | null = null;
+let retryTimerId: number | null = null;
+let retryAttempt = 0;
+
+export function cancelPendingSyncRetry(): void {
+  if (retryTimerId !== null && typeof window !== 'undefined') {
+    window.clearTimeout(retryTimerId);
+    retryTimerId = null;
+  }
+  retryAttempt = 0;
+}
+
+export function schedulePendingSyncRetry(): void {
+  if (typeof window === 'undefined') return;
+  if (isDeviceOffline() || !hasPendingOfflineWrites()) return;
+  if (retryTimerId !== null || syncInFlight) return;
+
+  const delayMs = Math.min(30_000, 3_000 * Math.pow(2, retryAttempt));
+  retryAttempt = Math.min(retryAttempt + 1, 4);
+  retryTimerId = window.setTimeout(() => {
+    retryTimerId = null;
+    if (!isDeviceOffline() && hasPendingOfflineWrites()) {
+      void flushPendingWritesToServer();
+    }
+  }, delayMs);
+}
 
 export function isDeviceOffline(): boolean {
   return (
@@ -86,6 +111,7 @@ export async function syncFirestoreNetworkState(online: boolean): Promise<void> 
   setOnlineStatus(online);
   try {
     if (!online) {
+      cancelPendingSyncRetry();
       networkDisabledByOfflineEvent = true;
       await disableNetwork(db);
     } else {
@@ -106,10 +132,16 @@ export async function syncFirestoreNetworkState(online: boolean): Promise<void> 
  */
 export async function flushPendingWritesToServer(timeoutMs = 20_000): Promise<boolean> {
   if (isDeviceOffline()) {
+    cancelPendingSyncRetry();
     setOnlineStatus(false);
     return false;
   }
   if (syncInFlight) return syncInFlight;
+
+  if (retryTimerId !== null && typeof window !== 'undefined') {
+    window.clearTimeout(retryTimerId);
+    retryTimerId = null;
+  }
 
   syncInFlight = (async () => {
     const hadPending = hasPendingOfflineWrites();
@@ -124,17 +156,23 @@ export async function flushPendingWritesToServer(timeoutMs = 20_000): Promise<bo
           setTimeout(() => reject(new Error('sync-timeout')), timeoutMs),
         ),
       ]);
+      cancelPendingSyncRetry();
       markAllSynced();
       return true;
     } catch {
       if (isDeviceOffline()) {
+        cancelPendingSyncRetry();
         setOnlineStatus(false);
-      } else if (hadPending) {
+      } else if (hadPending || hasPendingOfflineWrites()) {
         setSyncStatus('idle');
+        schedulePendingSyncRetry();
       }
       return false;
     } finally {
       syncInFlight = null;
+      if (!isDeviceOffline() && hasPendingOfflineWrites() && retryTimerId === null) {
+        schedulePendingSyncRetry();
+      }
     }
   })();
 
@@ -179,6 +217,7 @@ export async function runFirestoreWrite(
 
     if (outcome === 'timeout' && !settled) {
       markPendingWrite(1);
+      schedulePendingSyncRetry();
       writePromise
         .then(() => {
           void flushPendingWritesToServer();

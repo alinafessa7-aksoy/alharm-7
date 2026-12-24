@@ -74,7 +74,29 @@ export function subscribeOfflineSync(listener: (snap: OfflineSyncSnapshot) => vo
 
 export function useOfflineSyncStatus(): OfflineSyncSnapshot {
   const [snap, setSnap] = useState<OfflineSyncSnapshot>(() => getOfflineSyncSnapshot());
-  useEffect(() => subscribeOfflineSync(setSnap), []);
+  useEffect(() => {
+    const unsub = subscribeOfflineSync(setSnap);
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_PENDING_KEY || e.key === STORAGE_LAST_SYNC_KEY) {
+        const nextPending = readStoredNumber(STORAGE_PENDING_KEY);
+        const nextLastSync = readStoredNumber(STORAGE_LAST_SYNC_KEY) || null;
+        if (nextPending !== state.pendingCount || nextLastSync !== state.lastSyncedAt) {
+          state.pendingCount = nextPending;
+          state.hasServerPendingWrites = nextPending > 0 || state.hasServerPendingWrites;
+          state.lastSyncedAt = nextLastSync;
+          if (nextPending === 0 && state.status === 'syncing') {
+            state.status = state.isOnline ? 'synced' : 'offline';
+          }
+          emit();
+        }
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      unsub();
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
   return snap;
 }
 
