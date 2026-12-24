@@ -21,7 +21,7 @@ function safeJsonForHtml(obj: unknown): string {
 
 export async function fetchLogoDataUrl(): Promise<string> {
   try {
-    const res = await fetch('/school-logo.png', { cache: 'force-cache' });
+    const res = await fetch('/school-logo.png', { cache: 'no-cache' });
     if (!res.ok) return '';
     const blob = await res.blob();
     return await new Promise<string>((resolve) => {
