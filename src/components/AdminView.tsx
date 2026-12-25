@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
   DatabaseBackup,
   Eye,
   EyeOff,
@@ -156,9 +158,11 @@ export function AdminView({
   const [accountActive, setAccountActive] = useState(true);
   const [classSubjectsMap, setClassSubjectsMap] = useState<Record<string, Subject[]>>({});
   const [loadingClassSubjects, setLoadingClassSubjects] = useState(false);
+  const [showStaffForm, setShowStaffForm] = useState(false);
 
   // School settings form
   const [settingsDraft, setSettingsDraft] = useState<SchoolSettings>(settings);
+  const [showSchoolHeaderForm, setShowSchoolHeaderForm] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -450,7 +454,7 @@ export function AdminView({
     });
   }
 
-  function resetAccountForm() {
+  function resetAccountForm(collapse = false) {
     setAccountEditId(null);
     setAccountUsername('');
     setAccountDisplayName('');
@@ -459,6 +463,9 @@ export function AdminView({
     setAccountClasses([]);
     setAccountSubjectMap({});
     setAccountActive(true);
+    if (collapse) {
+      setShowStaffForm(false);
+    }
   }
 
   function toggleTeacherSubject(classId: string, subjectId: string, checked: boolean) {
@@ -504,7 +511,7 @@ export function AdminView({
         accountEditId ? 'تعديل حساب موظف' : 'إضافة حساب موظف',
         `${accountDisplayName || accountUsername} (${roleDisplayName(accountRole)})`,
       );
-      resetAccountForm();
+      resetAccountForm(true);
       onToast('success', 'تم حفظ بيانات الدخول والصلاحيات بنجاح.');
     } catch (err) {
       onToast('error', getReadableFirestoreMessage(err, 'تعذر حفظ بيانات الحساب.'));
@@ -522,6 +529,7 @@ export function AdminView({
     setAccountClasses(acc.assignedClassIds || []);
     setAccountSubjectMap(acc.assignedSubjectIdsByClass || {});
     setAccountActive(acc.active);
+    setShowStaffForm(true);
   }
 
   function requestDeleteStaffAccount(acc: StaffAccount) {
@@ -547,6 +555,7 @@ export function AdminView({
     try {
       await saveSchoolSettings(settingsDraft, staff.uid);
       void logAuditEvent(staff, 'تحديث إعدادات المدرسة', settingsDraft.schoolName);
+      setShowSchoolHeaderForm(false);
       onToast('success', 'تم حفظ إعدادات المدرسة والعام الدراسي.');
     } catch (err) {
       onToast('error', getReadableFirestoreMessage(err, 'تعذر حفظ الإعدادات.'));
@@ -701,15 +710,43 @@ export function AdminView({
             </div>
 
             {classes.length > 0 && (
-              <div className="divide-y divide-slate-100 mt-2">
-                {classes.map((cls) => {
+              <div className="mt-4 space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label
+                    htmlFor="admin-class-select"
+                    className="text-xs font-semibold text-slate-700 whitespace-nowrap"
+                  >
+                    اختر الصف:
+                  </label>
+                  <select
+                    id="admin-class-select"
+                    value={activeDetailClass?.id || ''}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      if (!nextId) {
+                        setExpandedClassId(null);
+                        setDetailSection(null);
+                        setEditingClassId(null);
+                        return;
+                      }
+                      handleSelectClassRow(nextId, detailSection);
+                    }}
+                    className="flex-1 min-w-[200px] max-w-md px-3 py-2 text-sm font-semibold border border-slate-200 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#173f7b]/25 cursor-pointer"
+                  >
+                    <option value="">— اختر صفاً لعرض بياناته وإدارته —</option>
+                    {classes.map((cls) => (
+                      <option key={cls.id} value={cls.id}>
+                        {cls.name} ({stageDisplayName(cls.stage)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {activeDetailClass && (() => {
+                  const cls = activeDetailClass;
                   const isEditing = editingClassId === cls.id;
-                  const isExpanded = expandedClassId === cls.id;
                   return (
-                    <div
-                      key={cls.id}
-                      className="py-2.5 flex flex-wrap items-center justify-between gap-3"
-                    >
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-2.5 min-w-0">
                         {isEditing ? (
                           <>
@@ -718,7 +755,7 @@ export function AdminView({
                               maxLength={MAX_LENGTHS.CLASS_NAME}
                               value={editingClassName}
                               onChange={(e) => setEditingClassName(e.target.value)}
-                              className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
+                              className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
                             />
                             <select
                               value={editingClassStage}
@@ -732,19 +769,7 @@ export function AdminView({
                           </>
                         ) : (
                           <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                isExpanded && detailSection === null
-                                  ? setExpandedClassId(null)
-                                  : handleSelectClassRow(cls.id, null)
-                              }
-                              className={`text-sm font-semibold text-right cursor-pointer ${
-                                isExpanded ? 'text-[#173f7b] underline underline-offset-4' : 'text-slate-800 hover:text-[#173f7b]'
-                              }`}
-                            >
-                              {cls.name}
-                            </button>
+                            <span className="text-sm font-bold text-[#173f7b]">{cls.name}</span>
                             <span className="text-xs text-slate-500">
                               ({stageDisplayName(cls.stage)})
                             </span>
@@ -766,7 +791,7 @@ export function AdminView({
                             <button
                               type="button"
                               onClick={() => setEditingClassId(null)}
-                              className="p-1.5 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                              className="p-1.5 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer"
                               aria-label="إلغاء"
                             >
                               <X className="w-4 h-4" />
@@ -777,10 +802,10 @@ export function AdminView({
                             <button
                               type="button"
                               onClick={() => handleSelectClassRow(cls.id, 'subjects')}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs font-semibold cursor-pointer transition-colors ${
-                                isExpanded && detailSection === 'subjects'
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold cursor-pointer transition-colors ${
+                                detailSection === 'subjects'
                                   ? 'bg-[#173f7b] text-white border-[#173f7b]'
-                                  : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
                               }`}
                             >
                               <BookOpen className="w-3.5 h-3.5" />
@@ -789,10 +814,10 @@ export function AdminView({
                             <button
                               type="button"
                               onClick={() => handleSelectClassRow(cls.id, 'students')}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-xs font-semibold cursor-pointer transition-colors ${
-                                isExpanded && detailSection === 'students'
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold cursor-pointer transition-colors ${
+                                detailSection === 'students'
                                   ? 'bg-[#173f7b] text-white border-[#173f7b]'
-                                  : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
                               }`}
                             >
                               <Users className="w-3.5 h-3.5" />
@@ -805,7 +830,7 @@ export function AdminView({
                                 setEditingClassName(cls.name);
                                 setEditingClassStage(cls.stage === 'middle' ? 'middle' : 'primary');
                               }}
-                              className="p-1.5 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                              className="p-1.5 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 cursor-pointer"
                               aria-label="تعديل بيانات الصف"
                             >
                               <Pencil className="w-4 h-4" />
@@ -814,7 +839,7 @@ export function AdminView({
                               <button
                                 type="button"
                                 onClick={() => requestDeleteClass(cls)}
-                                className="p-1.5 rounded-md border border-red-200 text-red-700 hover:bg-red-50 cursor-pointer"
+                                className="p-1.5 rounded-md border border-red-200 bg-white text-red-700 hover:bg-red-50 cursor-pointer"
                                 aria-label="حذف الصف"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -825,7 +850,7 @@ export function AdminView({
                       </div>
                     </div>
                   );
-                })}
+                })()}
               </div>
             )}
           </div>
@@ -1242,19 +1267,45 @@ export function AdminView({
 
       {/* TAB 2: Deputies & Class Guides Management (Admin Only) */}
       {isAdmin && activeTab === 'staff' && (
-        <div className="grid lg:grid-cols-12 gap-6 items-start">
-          <form
-            onSubmit={handleSaveStaffAccount}
-            className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4"
-          >
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                {accountEditId ? 'تعديل حساب موظف' : 'إضافة وكيل أو مرشد أو معلم مادة'}
-              </h2>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                حدّد الاسم الذي يدخل به الموظف وكلمة السر (الافتراضية <span className="font-mono-num font-semibold">1234</span> ويمكنك تغييرها في أي وقت).
-              </p>
-            </div>
+        <div className="space-y-6">
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowStaffForm((v) => !v)}
+              aria-expanded={showStaffForm}
+              className="w-full px-5 py-4 flex items-center justify-between gap-3 text-right hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <UserPlus className="w-4 h-4 text-[#173f7b] shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-slate-900">
+                    {accountEditId ? 'تعديل حساب موظف' : 'إضافة وكيل أو مرشد أو معلم مادة'}
+                  </h2>
+                  {!showStaffForm && (
+                    <p className="text-xs text-slate-500 mt-0.5 truncate">
+                      انقر لفتح نموذج إضافة مستخدم جديد وتحديد دوره وصلاحياته
+                    </p>
+                  )}
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#173f7b] shrink-0">
+                <span>{showStaffForm ? 'إخفاء' : 'إظهار'}</span>
+                {showStaffForm ? (
+                  <ChevronUp className="w-4 h-4" />
+                ) : (
+                  <ChevronDown className="w-4 h-4" />
+                )}
+              </span>
+            </button>
+
+            {showStaffForm && (
+              <form
+                onSubmit={handleSaveStaffAccount}
+                className="px-5 pb-5 pt-3 border-t border-slate-100 space-y-4 max-w-2xl"
+              >
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  حدّد الاسم الذي يدخل به الموظف وكلمة السر (الافتراضية <span className="font-mono-num font-semibold">1234</span> ويمكنك تغييرها في أي وقت).
+                </p>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">الدور والصلاحية</label>
@@ -1466,27 +1517,27 @@ export function AdminView({
               <span>الحساب نشط ويسمح له بالدخول</span>
             </label>
 
-            <div className="flex items-center gap-2 pt-2">
-              <button
-                type="submit"
-                disabled={busy}
-                className="px-4 py-2.5 rounded-lg bg-[#173f7b] text-white text-sm font-semibold hover:bg-[#133364] cursor-pointer"
-              >
-                {accountEditId ? 'حفظ التعديلات' : 'حفظ وإضافة الحساب'}
-              </button>
-              {accountEditId && (
-                <button
-                  type="button"
-                  onClick={resetAccountForm}
-                  className="px-4 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  إلغاء
-                </button>
-              )}
-            </div>
-          </form>
+                <div className="flex items-center gap-2 pt-2">
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-4 py-2.5 rounded-lg bg-[#173f7b] text-white text-sm font-semibold hover:bg-[#133364] cursor-pointer"
+                  >
+                    {accountEditId ? 'حفظ التعديلات' : 'حفظ وإضافة الحساب'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => resetAccountForm(true)}
+                    className="px-4 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    {accountEditId ? 'إلغاء' : 'إغلاق'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
 
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5">
+          <div className="bg-white border border-slate-200 rounded-xl p-5">
             <h2 className="text-base font-bold text-slate-900 mb-4">
               حسابات الكادر التدريسي والإداري ({staffAccounts.length})
             </h2>
@@ -1583,11 +1634,36 @@ export function AdminView({
       {/* TAB 3: School Settings & Backup (Admin Only) */}
       {isAdmin && activeTab === 'settings' && (
         <div className="grid lg:grid-cols-2 gap-6 items-start">
-          <form
-            onSubmit={handleSaveSettings}
-            className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
-          >
-            <h2 className="text-base font-bold text-slate-900">ترويسة المدرسة للمرحلتين والعام الدراسي</h2>
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowSchoolHeaderForm((v) => !v)}
+              aria-expanded={showSchoolHeaderForm}
+              className="w-full px-5 py-4 flex items-center justify-between gap-3 text-right hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-slate-900">ترويسة المدرسة للمرحلتين والعام الدراسي</h2>
+                {!showSchoolHeaderForm && (
+                  <p className="text-xs text-slate-500 mt-0.5 truncate">
+                    {settingsDraft.schoolName} · {settingsDraft.academicYear}
+                  </p>
+                )}
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#173f7b] shrink-0">
+                <span>{showSchoolHeaderForm ? 'إخفاء' : 'تعديل'}</span>
+                {showSchoolHeaderForm ? (
+                  <ChevronUp className="w-4 h-4" />
+                ) : (
+                  <ChevronDown className="w-4 h-4" />
+                )}
+              </span>
+            </button>
+
+            {showSchoolHeaderForm && (
+              <form
+                onSubmit={handleSaveSettings}
+                className="px-5 pb-5 pt-4 border-t border-slate-100 space-y-4"
+              >
 
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
@@ -1681,14 +1757,25 @@ export function AdminView({
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={busy}
-              className="px-5 py-2.5 rounded-lg bg-[#173f7b] text-white text-sm font-semibold hover:bg-[#133364] cursor-pointer"
-            >
-              حفظ الإعدادات
-            </button>
-          </form>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-5 py-2.5 rounded-lg bg-[#173f7b] text-white text-sm font-semibold hover:bg-[#133364] cursor-pointer"
+                  >
+                    حفظ الإعدادات
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSchoolHeaderForm(false)}
+                    className="px-4 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    إغلاق
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
 
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
             <h2 className="text-base font-bold text-slate-900">النسخ الاحتياطي والاستعادة</h2>
