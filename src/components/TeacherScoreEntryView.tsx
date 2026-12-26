@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Lock, RotateCcw, Save, Search } from 'lucide-react';
-import { getReadableFirestoreMessage } from '../lib/firebase';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, CheckCircle2, Lock, RefreshCw, RotateCcw, Save, Search } from 'lucide-react';
+import { flushPendingWritesToServer, getReadableFirestoreMessage } from '../lib/firebase';
 import {
   normalizeArabicText,
   subjectMaxForTerm,
   subjectPassMark,
   termDisplayName,
 } from '../lib/grading';
+import { useOfflineSyncStatus } from '../lib/offlineSyncState';
 import { logAuditEvent, saveTeacherSubjectScores } from '../services/firestoreService';
 import type {
   SchoolClass,
@@ -40,6 +41,19 @@ export function TeacherScoreEntryView({
   const [drafts, setDrafts] = useState<Record<string, Record<string, string>>>({});
   const [dirtyCells, setDirtyCells] = useState<Set<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncConfirmed, setSyncConfirmed] = useState(false);
+  const syncConfirmedTimerRef = useRef<number | null>(null);
+  const { pendingCount, hasServerPendingWrites, lastSyncedAt } = useOfflineSyncStatus();
+  const hasQueuedServerWrites = pendingCount > 0 || hasServerPendingWrites;
+
+  useEffect(() => {
+    return () => {
+      if (syncConfirmedTimerRef.current !== null) {
+        window.clearTimeout(syncConfirmedTimerRef.current);
+      }
+    };
+  }, []);
 
   const scoresMap = useMemo(() => {
     const map = new Map<string, ScoreRecord>();
@@ -199,18 +213,7 @@ export function TeacherScoreEntryView({
     setDrafts(fresh);
   }
 
-  async function handleSaveAll(e: React.FormEvent) {
-    e.preventDefault();
-    if (!schoolClass) return;
-    if (isTermLocked) {
-      onToast('error', 'هذه الفترة معتمدة ومقفلة؛ لا يمكن تعديل الدرجات إلا بعد فتحها من المدير.');
-      return;
-    }
-    if (validationErrors.size > 0) {
-      onToast('error', 'توجد درجات غير صالحة أو تتجاوز الدرجة الكاملة للمادة؛ راجع الخانات المظللة بالأحمر.');
-      return;
-    }
-
+  function collectUpdates(): Array<{ studentId: string; subjectValues: Record<string, number | null> }> {
     const updates: Array<{ studentId: string; subjectValues: Record<string, number | null> }> = [];
     for (const st of students) {
       const scoreRec = scoresMap.get(`${st.id}_${term}`);
@@ -233,7 +236,56 @@ export function TeacherScoreEntryView({
         updates.push({ studentId: st.id, subjectValues });
       }
     }
+    return updates;
+  }
 
+  async function persistUpdates(
+    updates: Array<{ studentId: string; subjectValues: Record<string, number | null> }>,
+  ): Promise<{ queuedOffline: boolean }> {
+    if (!schoolClass) return { queuedOffline: false };
+    const allowedIds = assignedSubjects.map((s) => s.id);
+    const result = await saveTeacherSubjectScores(
+      schoolClass.id,
+      term,
+      updates,
+      allowedIds,
+      staff,
+      scoresMap,
+    );
+    setDirtyCells(new Set());
+    const subjNames = assignedSubjects.map((s) => s.name).join('، ');
+    void logAuditEvent(
+      staff,
+      'رصد درجات مادة',
+      `${schoolClass.name} (${termDisplayName(term)}) — ${subjNames} (${updates.length} طالب)`,
+      schoolClass.id,
+    );
+    return result;
+  }
+
+  function showConfirmedBadge() {
+    if (syncConfirmedTimerRef.current !== null) {
+      window.clearTimeout(syncConfirmedTimerRef.current);
+    }
+    setSyncConfirmed(true);
+    syncConfirmedTimerRef.current = window.setTimeout(() => {
+      setSyncConfirmed(false);
+    }, 3500);
+  }
+
+  async function handleSaveAll(e: React.FormEvent) {
+    e.preventDefault();
+    if (!schoolClass) return;
+    if (isTermLocked) {
+      onToast('error', 'هذه الفترة معتمدة ومقفلة؛ لا يمكن تعديل الدرجات إلا بعد فتحها من المدير.');
+      return;
+    }
+    if (validationErrors.size > 0) {
+      onToast('error', 'توجد درجات غير صالحة أو تتجاوز الدرجة الكاملة للمادة؛ راجع الخانات المظللة بالأحمر.');
+      return;
+    }
+
+    const updates = collectUpdates();
     if (updates.length === 0) {
       onToast('info', 'لا توجد تعديلات جديدة لحفظها.');
       return;
@@ -241,35 +293,82 @@ export function TeacherScoreEntryView({
 
     setSaving(true);
     try {
-      const allowedIds = assignedSubjects.map((s) => s.id);
-      const result = await saveTeacherSubjectScores(
-        schoolClass.id,
-        term,
-        updates,
-        allowedIds,
-        staff,
-        scoresMap,
-      );
-      setDirtyCells(new Set());
-      const subjNames = assignedSubjects.map((s) => s.name).join('، ');
-      void logAuditEvent(
-        staff,
-        'رصد درجات مادة',
-        `${schoolClass.name} (${termDisplayName(term)}) — ${subjNames} (${updates.length} طالب)`,
-        schoolClass.id,
-      );
+      const result = await persistUpdates(updates);
       onToast(
         result.queuedOffline ? 'info' : 'success',
         result.queuedOffline
           ? `تم حفظ درجات ${updates.length} طالب محلياً — ستتم المزامنة تلقائياً عند عودة الشبكة.`
           : `تم حفظ درجات ${updates.length} طالب في ${schoolClass.name} بنجاح.`,
       );
+      if (!result.queuedOffline) {
+        showConfirmedBadge();
+      }
     } catch (err) {
       onToast('error', getReadableFirestoreMessage(err, 'تعذر حفظ الدرجات.'));
     } finally {
       setSaving(false);
     }
   }
+
+  async function handleSyncVerify() {
+    if (!schoolClass || syncing || saving) return;
+
+    const updates = !isTermLocked ? collectUpdates() : [];
+    if (updates.length > 0 && validationErrors.size > 0) {
+      onToast(
+        'error',
+        'توجد درجات غير صالحة أو تتجاوز الدرجة الكاملة للمادة؛ راجع الخانات المظللة بالأحمر قبل المزامنة.',
+      );
+      return;
+    }
+
+    setSyncing(true);
+    setSyncConfirmed(false);
+    let savedLocallyOnly = false;
+    let savedCount = 0;
+
+    try {
+      if (updates.length > 0) {
+        const result = await persistUpdates(updates);
+        savedCount = updates.length;
+        savedLocallyOnly = result.queuedOffline;
+      }
+
+      const synced = await flushPendingWritesToServer(15_000);
+      if (synced) {
+        showConfirmedBadge();
+        onToast(
+          'success',
+          savedCount > 0
+            ? `تم حفظ ومزامنة درجات ${savedCount} طالب والتأكد من اكتمال الحفظ على السحابة.`
+            : 'اكتملت المزامنة وتم التأكد من حفظ جميع الدرجات على السحابة.',
+        );
+      } else {
+        onToast(
+          'info',
+          savedLocallyOnly || savedCount > 0
+            ? 'تم حفظ التعديلات محلياً، وتعذر تأكيد رفعها الآن — تحقق من الاتصال وأعد الضغط على «مزامنة».'
+            : 'تعذر التأكد من اكتمال المزامنة حالياً — تحقق من اتصال الإنترنت ثم أعد المحاولة.',
+        );
+      }
+    } catch (err) {
+      onToast('error', getReadableFirestoreMessage(err, 'تعذر إتمام عملية المزامنة.'));
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  const lastSyncedLabel = useMemo(() => {
+    if (!lastSyncedAt) return null;
+    try {
+      return new Intl.DateTimeFormat('ar-EG', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(lastSyncedAt));
+    } catch {
+      return null;
+    }
+  }, [lastSyncedAt]);
 
   return (
     <form onSubmit={handleSaveAll} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
@@ -319,8 +418,39 @@ export function TeacherScoreEntryView({
           )}
 
           <button
+            type="button"
+            disabled={syncing || saving}
+            onClick={() => void handleSyncVerify()}
+            title="التأكد من رفع وحفظ جميع الدرجات على السحابة"
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+              syncConfirmed && !hasUnsavedChanges && !hasQueuedServerWrites
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                : hasQueuedServerWrites
+                  ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  : 'border-slate-200 bg-white text-[#173f7b] hover:bg-slate-50'
+            }`}
+          >
+            {syncing ? (
+              <RefreshCw className="w-4 h-4 animate-spin" />
+            ) : syncConfirmed && !hasUnsavedChanges && !hasQueuedServerWrites ? (
+              <CheckCircle2 className="w-4 h-4" />
+            ) : (
+              <RefreshCw className="w-4 h-4" />
+            )}
+            <span>
+              {syncing
+                ? 'جاري المزامنة...'
+                : syncConfirmed && !hasUnsavedChanges && !hasQueuedServerWrites
+                  ? 'تمت المزامنة'
+                  : hasQueuedServerWrites && pendingCount > 0
+                    ? `مزامنة (${pendingCount})`
+                    : 'مزامنة'}
+            </span>
+          </button>
+
+          <button
             type="submit"
-            disabled={saving || isTermLocked || !hasUnsavedChanges}
+            disabled={saving || syncing || isTermLocked || !hasUnsavedChanges}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#173f7b] text-white text-sm font-semibold hover:bg-[#133364] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
             <Save className="w-4 h-4" />
@@ -394,7 +524,7 @@ export function TeacherScoreEntryView({
                             step="0.5"
                             min={0}
                             max={max}
-                            disabled={isTermLocked || saving}
+                            disabled={isTermLocked || saving || syncing}
                             value={valStr}
                             onChange={(e) => handleCellChange(st.id, subj.id, e.target.value)}
                             aria-label={`${subj.name} — ${st.name}`}
@@ -430,16 +560,27 @@ export function TeacherScoreEntryView({
         <div>
           {hasUnsavedChanges ? (
             <span className="text-amber-700 font-semibold">
-              توجد تعديلات غير محفوظة — اضغط «حفظ الدرجات» لتثبيتها.
+              توجد تعديلات غير محفوظة — اضغط «حفظ الدرجات» أو «مزامنة» لتثبيتها والتأكد من رفعها.
+            </span>
+          ) : hasQueuedServerWrites ? (
+            <span className="text-amber-700 font-semibold">
+              توجد درجات بانتظار تأكيد الرفع — اضغط «مزامنة» للتأكد من اكتمال الحفظ.
             </span>
           ) : (
-            <span>يمكنك إدخال درجات طلاب مادتك وترك أي خانة فارغة لحذف درجتها.</span>
+            <span>
+              يمكنك إدخال درجات طلاب مادتك وترك أي خانة فارغة لحذف درجتها.
+              {lastSyncedLabel && (
+                <span className="text-emerald-700 font-semibold mr-2">
+                  · آخر مزامنة مؤكدة: <span className="font-mono-num">{lastSyncedLabel}</span>
+                </span>
+              )}
+            </span>
           )}
         </div>
         {hasUnsavedChanges && !isTermLocked && (
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || syncing}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#173f7b] text-white text-xs font-semibold hover:bg-[#133364] cursor-pointer disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
